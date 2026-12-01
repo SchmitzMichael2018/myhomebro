@@ -87,6 +87,10 @@ def main():
     if args.prepare_only:
         return 0
 
+    return build_workspace(workspace, executable)
+
+
+def build_workspace(workspace, executable):
     try:
         result = subprocess.run(
             [
@@ -103,11 +107,13 @@ def main():
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        parser.exit(1, f"Codex did not finish: {exc}\n")
+        print(f"Codex did not finish: {exc}", file=sys.stderr)
+        return 1
     if result.returncode:
         return result.returncode
     if not all((workspace / path).is_file() for path in ("site/index.html", "review/qa.md")):
-        parser.exit(1, "Codex finished without a complete site and review report.\n")
+        print("Codex finished without a complete site and review report.", file=sys.stderr)
+        return 1
     return 0
 
 
