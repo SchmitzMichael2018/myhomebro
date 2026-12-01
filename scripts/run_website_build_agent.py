@@ -93,6 +93,7 @@ def main():
                 executable, "--ask-for-approval", "never", "exec", "--ephemeral",
                 "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "workspace-write",
                 "-c", "sandbox_workspace_write.network_access=false",
+                *(["-c", "windows.sandbox=mxc"] if sys.platform == "win32" else []),
                 "-c", 'shell_environment_policy.inherit="core"', "-",
             ],
             input=BUILD_INSTRUCTIONS,
