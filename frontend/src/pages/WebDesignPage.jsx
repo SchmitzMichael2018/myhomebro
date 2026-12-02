@@ -73,6 +73,39 @@ function QuoteForm({ business, setBusiness, selectedTemplate, setSelectedTemplat
     prepared && step === 3 && h('div', { className: 'wd-email-review', role: 'status' }, h('h4', null, 'Ready for your review'), h('pre', null, summary), h('a', { className: 'wd-button', href: mailto }, 'Open email to send ↗'), h('p', { className: 'wd-small' }, 'Your request is sent only when you send the email. If your email app does not open, copy the details above and email ', h('a', { href: `mailto:${EMAIL}` }, EMAIL), '.')));
 }
 
+
+const WEBSITE_PACKAGES = [
+  { name: 'One-Page Website', price: '$500', description: 'One mobile-friendly page, an existing phone number or contact link, domain connection, and two consolidated revision rounds.' },
+  { name: 'Business Launch Package', price: '$750', description: 'The One-Page Website plus hands-on business setup assistance, business phone setup, and a launch walkthrough.' },
+  { name: 'Restaurant Pickup Package', price: '$950', description: 'A one-page restaurant site with a digital menu, pickup through a supported provider, payment setup, a test order, and two consolidated revision rounds.' },
+  { name: 'Multi-Page Website', price: '$950', description: 'Up to four mobile-friendly pages, domain connection, and two consolidated revision rounds.' },
+];
+
+const INDIVIDUAL_SERVICES = [
+  { name: 'Digital Menu Setup', price: '$125', description: 'Add a mobile-friendly menu using your supplied items, prices, and descriptions.' },
+  { name: 'Hands-on Business Setup', price: '$150', description: 'A guided session for the accounts your site needs, with step-by-step instructions for completing customer-owned setup.' },
+  { name: 'Business Phone Setup', price: '$150', description: 'Help set up a dedicated business line, connect it to the site, and test calling.' },
+  { name: 'Online Payments Setup', price: '$175', description: 'Connect a supported payment provider and run a test checkout after you complete verification.' },
+  { name: 'Pickup Ordering Setup', price: '$300', description: 'Configure pickup through a supported provider and test how your staff receives an order.' },
+  { name: 'Business Texting & Inbox', price: '$350', description: 'Set up opt-in, alerts, and two-way messaging where supported. Provider approval and recurring charges are separate.' },
+];
+
+function WebsiteOfferings() {
+  const cards = offerings => h('div', { className: 'wd-offer-grid' },
+    offerings.map(({ name, price, description }) => h('article', { key: name, className: 'wd-offer-card' },
+      h('h3', null, name),
+      h('p', { className: 'wd-offer-price' }, `From ${price}`),
+      h('p', null, description))));
+  return h('section', { id: 'packages', className: 'wd-container wd-section wd-offerings', 'aria-labelledby': 'wd-offerings-title' },
+    h('h2', { id: 'wd-offerings-title' }, 'Website packages'),
+    cards(WEBSITE_PACKAGES),
+    h('h2', null, 'Individual setup services'),
+    h('p', { className: 'wd-lead' }, 'Add a service to your website package or request help with an existing site.'),
+    cards(INDIVIDUAL_SERVICES),
+    h('p', { className: 'wd-small' }, 'Starting prices are one-time MyHomeBro setup fees. We quote the final scope and explain third-party fees before you approve. Step-by-step launch guides are included with website packages. You own your accounts and enter sensitive information directly with each provider. Extra revision rounds and new features are quoted separately.'),
+    h('a', { href: '#quote', className: 'wd-button' }, 'Request a quote'));
+}
+
 export default function WebDesignPage() {
   const initialTemplate = findWebsiteTemplate(typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('template'));
   const [selectedTemplate,setSelectedTemplate] = useState(initialTemplate?.id || '');
@@ -82,7 +115,7 @@ export default function WebDesignPage() {
   return h('div', { className: 'wd-page', 'data-testid': 'webdesign-page' },
     h('a', { className: 'wd-skip', href: '#webdesign-main' }, 'Skip to content'),
     h('header', { className: 'wd-header' }, h(Link, { className: 'wd-brand', to: '/', 'aria-label': 'MyHomeBro home' }, h('img', { src: logo, alt: '', width: 44, height: 44 }), h('span', null, 'MyHomeBro', h('small', null, 'WEB DESIGN'))),
-      h('nav', { 'aria-label': 'Web design navigation' }, h('a', { href: '#templates' }, 'Templates'), h('a', { href: '#process' }, 'How it works'), h(Link, { className: 'wd-dashboard-link', to: '/webdesign/dashboard' }, 'Customer dashboard'), h('a', { className: 'wd-button wd-button-small', href: '#quote' }, 'Start a free website request'))),
+      h('nav', { 'aria-label': 'Web design navigation' }, h('a', { href: '#templates' }, 'Templates'), h('a', { href: '#packages' }, 'Pricing'), h('a', { href: '#process' }, 'How it works'), h(Link, { className: 'wd-dashboard-link', to: '/webdesign/dashboard' }, 'Customer dashboard'), h('a', { className: 'wd-button wd-button-small', href: '#quote' }, 'Start a free website request'))),
     h('main', { id: 'webdesign-main' },
       h('section', { className: 'wd-hero wd-container' },
         h('div', { className: 'wd-hero-copy' },
@@ -91,6 +124,7 @@ export default function WebDesignPage() {
           h('div', { className: 'wd-actions' }, h('a', { className: 'wd-button', href: '#templates' }, 'Explore the designs'), h('a', { className: 'wd-text-link', href: '#quote' }, 'Start a free website request →'))),
         h('div', { className: 'wd-hero-preview' }, h(TemplateThumbnail, { template: WEBSITE_TEMPLATES[0], featured: true }))),
       h(TemplateGallery),
+      h(WebsiteOfferings),
       h('section', { id: 'process', className: 'wd-container wd-section' },
         h('div', { className: 'wd-section-heading' }, h('h2', null, 'How your website gets built'), h('p', null, 'You’ll see the what’s included and what it costs before you decide whether to go ahead.')),
         h('ol', { className: 'wd-journey' }, ...[
