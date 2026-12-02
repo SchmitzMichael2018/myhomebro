@@ -195,7 +195,7 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
             "price_data": {
                 "currency": WEBSITE_SERVICE_CURRENCY,
                 "unit_amount": checkout_price_cents,
-                "product_data": {"name": f"Website design — {checkout_business_name}"},
+                "product_data": {"name": f"Website design - {checkout_business_name}"},
             },
         }],
         metadata={"kind": "website_service", "website_service_project_id": str(project.pk), "proposal_fingerprint": fingerprint, "checkout_attempt_token": attempt_token},
