@@ -105,6 +105,13 @@ class DraftWorkspaceMixin:
     def draft_workspace(self, request, project_id):
         project = self.draft_project(request, project_id)
         versions = project.draft_revisions.defer("bundle")
+        if request.method == "GET" and "revision_status" in request.GET:
+            try:
+                revision_id = UUID(request.GET["revision_status"])
+            except ValueError as exc:
+                raise Http404 from exc
+            revision = get_object_or_404(versions, pk=revision_id)
+            return JsonResponse({"status": revision.status})
         current = versions.filter(status="ready", selected_at__isnull=False).order_by("-selected_at").first()
         can_change = self.has_change_permission(request, project) and editable(project)
         if request.method == "POST":
@@ -116,6 +123,7 @@ class DraftWorkspaceMixin:
                 messages.error(request, str(exc))
             return redirect(draft_url(project_id))
         entries = versions.order_by("-created_at")
+        pending = entries.filter(status__in=["queued", "running"]).first()
         return render(request, "admin/projects/website_drafts.html", {
             **self.admin_site.each_context(request),
             "title": f"Website drafts for {project.business_name}",
@@ -123,7 +131,8 @@ class DraftWorkspaceMixin:
             "versions": entries,
             "current": current,
             "can_change": can_change,
-            "pending": versions.filter(status__in=["queued", "running"]).exists(),
+            "pending": pending,
+            "latest_revision": entries.first(),
             "form": RevisionForm(),
         })
 

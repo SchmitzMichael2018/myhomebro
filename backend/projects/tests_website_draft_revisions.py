@@ -56,16 +56,24 @@ class PrivateDraftRevisionTests(TestCase):
         self.client.post(self.workspace, request)
         revision = self.project.draft_revisions.exclude(pk=initial.pk).get()
         self.assertEqual(revision.base_id, initial.pk)
+        def status():
+            return self.client.get(self.workspace, {"revision_status": revision.pk}).json()["status"]
+
+        self.assertContains(self.client.get(self.workspace), "Revision queued")
+        self.assertEqual(status(), "queued")
         self.assertEqual(self.client.post(self.claim).status_code, 404)
         claimed = self.client.post(self.claim, **self.token)
         self.assertEqual(claimed.json()["brief"]["staff_revision_prompt"], "Add a sample photo")
         self.assertTrue(claimed.json()["brief"]["generate_images"])
+        self.assertEqual(status(), "running")
+        self.assertContains(self.client.get(self.workspace), "Processing your revision")
         self.assertEqual(self.client.post(self.claim, **self.token).status_code, 204)
         finish = reverse("admin:website-draft-finish", args=[revision.pk])
         for _ in range(2):
             self.assertEqual(self.client.post(finish, bundle(), content_type="application/zip",
                             HTTP_X_DRAFT_OUTCOME="ready", **self.token).status_code, 204)
         preview = reverse("admin:website-draft-file", args=[self.project.pk, revision.pk, "site/index.html"])
+        self.assertEqual(status(), "ready")
         page = self.client.get(preview)
         self.assertContains(page, "Fictional draft")
         self.assertIn("sandbox allow-same-origin;", page["Content-Security-Policy"])
