@@ -96,7 +96,7 @@ def main():
     return build_workspace(workspace, executable)
 
 
-def build_workspace(workspace, executable):
+def build_workspace(workspace, executable, extra_instructions=""):
     try:
         result = subprocess.run(
             [
@@ -106,7 +106,7 @@ def build_workspace(workspace, executable):
                 *(["-c", "windows.sandbox=mxc"] if sys.platform == "win32" else []),
                 "-c", 'shell_environment_policy.inherit="core"', "-",
             ],
-            input=BUILD_INSTRUCTIONS,
+            input=BUILD_INSTRUCTIONS + extra_instructions,
             encoding="utf-8",
             cwd=workspace,
             timeout=1800,

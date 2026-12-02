@@ -23,6 +23,7 @@ def bundle(extra=None):
 
 @patch.dict(os.environ, {
     "WEBSITE_BUILD_AGENT_STAGING": "1",
+    "WEBSITE_DRAFT_IMAGES_ENABLED": "1",
     "WEBSITE_DRAFT_WORKER_TOKEN": "test-token-with-at-least-32-characters",
 })
 class PrivateDraftRevisionTests(TestCase):
@@ -50,14 +51,15 @@ class PrivateDraftRevisionTests(TestCase):
     def test_revision_round_trip_and_restore(self):
         initial = self.import_draft()
         self.assertContains(self.client.get(self.workspace), "Request a revision")
-        request = {"action": "revise", "version": initial.pk, "prompt": "Update the headline"}
+        request = {"action": "revise", "version": initial.pk, "prompt": "Add a sample photo", "generate_images": "on"}
         self.client.post(self.workspace, request)
         self.client.post(self.workspace, request)
         revision = self.project.draft_revisions.exclude(pk=initial.pk).get()
         self.assertEqual(revision.base_id, initial.pk)
         self.assertEqual(self.client.post(self.claim).status_code, 404)
         claimed = self.client.post(self.claim, **self.token)
-        self.assertEqual(claimed.json()["brief"]["staff_revision_prompt"], "Update the headline")
+        self.assertEqual(claimed.json()["brief"]["staff_revision_prompt"], "Add a sample photo")
+        self.assertTrue(claimed.json()["brief"]["generate_images"])
         self.assertEqual(self.client.post(self.claim, **self.token).status_code, 204)
         finish = reverse("admin:website-draft-finish", args=[revision.pk])
         for _ in range(2):
@@ -66,7 +68,8 @@ class PrivateDraftRevisionTests(TestCase):
         preview = reverse("admin:website-draft-file", args=[self.project.pk, revision.pk, "site/index.html"])
         page = self.client.get(preview)
         self.assertContains(page, "Fictional draft")
-        self.assertIn("sandbox;", page["Content-Security-Policy"])
+        self.assertIn("sandbox allow-same-origin;", page["Content-Security-Policy"])
+        self.assertIn("script-src 'none'", page["Content-Security-Policy"])
         self.assertIn("private", page["Cache-Control"])
         self.assertIn("no-store", page["Cache-Control"])
         self.client.post(self.workspace, {"action": "restore", "version": initial.pk})

@@ -72,6 +72,15 @@ def editable(project):
 
 class RevisionForm(forms.Form):
     prompt = forms.CharField(max_length=8000, widget=forms.Textarea(attrs={"rows": 5}))
+    generate_images = forms.BooleanField(
+        required=False, label="Generate illustrative images",
+        help_text="Allow up to three new AI-generated images. Describe the images in your prompt.",
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if os.environ.get("WEBSITE_DRAFT_IMAGES_ENABLED") != "1":
+            self.fields.pop("generate_images")
 
 
 class DraftWorkspaceMixin:
@@ -162,6 +171,7 @@ class DraftWorkspaceMixin:
                 raise ValueError("Enter revision instructions of up to 8,000 characters.")
             WebsiteDraftRevision.objects.create(
                 project=project, status="queued", base=version, prompt=form.cleaned_data["prompt"],
+                generate_images=form.cleaned_data.get("generate_images", False),
                 requested_by=request.user,
             )
             messages.success(request, "Revision queued for the staging worker.")
@@ -178,7 +188,7 @@ class DraftWorkspaceMixin:
             raise Http404 from exc
         mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
         if name == "review/qa.md":
-            mime = "text/plain"
+            mime = "text/plain; charset=utf-8"
         elif name.endswith(".js"):
             mime = "text/javascript"
         response = HttpResponse(data, content_type=mime)
@@ -186,9 +196,9 @@ class DraftWorkspaceMixin:
             "admin:website-draft-file", args=[project_id, revision_id, "site/index.html"]
         )).rsplit("/", 1)[0] + "/"
         response["Content-Security-Policy"] = (
-            f"sandbox; default-src 'none'; img-src {prefix} data:; "
+            f"sandbox allow-same-origin; default-src 'none'; img-src {prefix} data:; "
             f"style-src {prefix} 'unsafe-inline'; font-src {prefix}; "
-            "form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+            "script-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
         )
         response["Cache-Control"] = "private, no-store"
         response["Referrer-Policy"] = "no-referrer"
@@ -230,6 +240,7 @@ def claim(request):
                     "workflow_status": project.status,
                     "customer_inputs": {"business_name": project.business_name},
                     "staff_revision_prompt": job.prompt,
+                    "generate_images": job.generate_images,
                 },
             })
     return HttpResponse(status=204)

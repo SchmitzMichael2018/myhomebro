@@ -15,6 +15,7 @@ class WebsiteDraftRevision(models.Model):
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     status = models.CharField(max_length=12, db_index=True)
     prompt = models.TextField(max_length=8000, blank=True)
+    generate_images = models.BooleanField(default=False)
     bundle = models.BinaryField(default=bytes, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     claimed_at = models.DateTimeField(null=True)

@@ -14,6 +14,7 @@ from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from run_website_build_agent import STATIC_SUFFIXES, build_workspace, prepare_workspace
+from website_revision_images import IMAGE_INSTRUCTIONS, configured_image_model, fulfill_image_requests
 
 MAX_BUNDLE = 6 * 1024 * 1024
 
@@ -94,10 +95,15 @@ def run_remote_revision(transport, queue, executable):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(archive.read(member))
             workspace = prepare_workspace(brief, baseline, root)
-            if build_workspace(workspace, executable) == 0:
+            allow_images = job["brief"].get("generate_images") is True
+            model = configured_image_model() if allow_images else ""
+            if allow_images and not model:
+                raise ValueError("Image generation is not configured on this worker.")
+            if build_workspace(workspace, executable, IMAGE_INSTRUCTIONS if model else "") == 0:
+                fulfill_image_requests(workspace, model)
                 data = export_bundle(workspace)
                 outcome = "ready"
-    except (OSError, ValueError, KeyError, RuntimeError):
+    except (OSError, ValueError, KeyError, RuntimeError, HTTPException, IndexError, TypeError):
         print(f"Revision {job_id}: build or packaging failed", flush=True)
 
     for attempt in range(3):
