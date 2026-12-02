@@ -8,6 +8,20 @@ from django.db import models
 from django.utils import timezone
 
 
+class WebsiteDraftRevision(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey("WebsiteServiceProject", on_delete=models.CASCADE, related_name="draft_revisions")
+    base = models.ForeignKey("self", null=True, on_delete=models.RESTRICT)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    status = models.CharField(max_length=12, db_index=True)
+    prompt = models.TextField(max_length=8000, blank=True)
+    bundle = models.BinaryField(default=bytes, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    claimed_at = models.DateTimeField(null=True)
+    selected_at = models.DateTimeField(null=True)
+    approved_at = models.DateTimeField(null=True)
+
+
 def website_material_storage():
     # Deliberately outside MEDIA_ROOT and static files; downloads require the API.
     return FileSystemStorage(location=getattr(

@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from .models_website_service import WebsiteServiceEvent, WebsiteServiceMaterial, WebsiteServiceProject, WebsiteServiceRequest
+from .website_draft_revisions import DraftWorkspaceMixin, draft_url, staging_enabled
 from .services.website_service import expire_checkout_for_revision, queue_website_notification
 
 
@@ -85,7 +86,7 @@ class WebsiteServiceProjectForm(forms.ModelForm):
 
 
 @admin.register(WebsiteServiceProject)
-class WebsiteServiceProjectAdmin(admin.ModelAdmin):
+class WebsiteServiceProjectAdmin(DraftWorkspaceMixin, admin.ModelAdmin):
     form = WebsiteServiceProjectForm
     list_display = ["business_name", "owner", "business_type", "status", "payment_status", "updated_at"]
     list_filter = ["status", "payment_status", "business_type", PaymentRevisionReviewFilter]
@@ -97,9 +98,16 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
     inlines = [WebsiteMaterialInline, WebsiteRequestInline, WebsiteEventInline]
 
     def get_readonly_fields(self, request, obj=None):
+        fields = self.readonly_fields
+        if obj and staging_enabled():
+            fields = ("private_drafts", *fields)
         if obj and (obj.paid_at or obj.payment_status in {"paid", "refunded"}):
-            return (*self.readonly_fields, *PROPOSAL_FIELDS)
-        return self.readonly_fields
+            return (*fields, *PROPOSAL_FIELDS)
+        return fields
+
+    @admin.display(description="Private staff workspace")
+    def private_drafts(self, obj):
+        return format_html('<a href="{}">Review website drafts and request revisions</a>', draft_url(obj.pk))
 
     @transaction.atomic
     def save_model(self, request, obj, form, change):
@@ -175,7 +183,7 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
                     queue_website_notification(form.instance, "request_updated", "Your website request was updated", request_form.instance.response or "The status of your request changed. See the dashboard for details.", "customer")
 
     def get_urls(self):
-        return [path("materials/<int:material_id>/download/", self.admin_site.admin_view(self.download_material), name="website-service-material-download")] + super().get_urls()
+        return self.get_draft_urls() + [path("materials/<int:material_id>/download/", self.admin_site.admin_view(self.download_material), name="website-service-material-download")] + super().get_urls()
 
     def download_material(self, request, material_id):
         material = get_object_or_404(WebsiteServiceMaterial.objects.select_related("project"), pk=material_id)

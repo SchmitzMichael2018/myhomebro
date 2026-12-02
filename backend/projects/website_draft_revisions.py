@@ -1,0 +1,258 @@
+"""Private staff reviews and the staging worker transport."""
+import base64
+from datetime import timedelta
+from io import BytesIO
+import mimetypes
+import os
+from pathlib import PurePosixPath
+import re
+from secrets import compare_digest
+from uuid import UUID
+from zipfile import BadZipFile, ZipFile
+
+from django import forms
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import path, reverse
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
+from .models_website_service import WebsiteDraftRevision, WebsiteServiceProject
+
+MAX_BUNDLE = 6 * 1024 * 1024
+STATIC_SUFFIXES = {".html", ".css", ".js", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp",
+                   ".avif", ".ico", ".woff", ".woff2"}
+REQUIRED = {"site/index.html", "review/qa.md"}
+
+
+def validate_bundle(data):
+    if len(data) > MAX_BUNDLE:
+        raise ValueError("Draft archives must be 6 MB or smaller.")
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            files = {}
+            for member in archive.infolist():
+                name = member.filename
+                if member.is_dir():
+                    continue
+                path = PurePosixPath(name)
+                if (not re.fullmatch(r"[A-Za-z0-9_./ -]+", name) or str(path) != name
+                        or any(part.startswith(".") for part in path.parts)
+                        or name in files
+                        or (name != "review/qa.md" and
+                            (not name.startswith("site/") or path.suffix.lower() not in STATIC_SUFFIXES))):
+                    raise ValueError("The archive contains an unsupported file.")
+                files[name] = member.file_size
+            if len(files) > 200 or sum(files.values()) > 3 * MAX_BUNDLE:
+                raise ValueError("The unpacked draft is too large.")
+            if any(not files.get(name) for name in REQUIRED) or archive.testzip():
+                raise ValueError("The archive needs a valid site/index.html and review/qa.md.")
+    except (BadZipFile, RuntimeError, NotImplementedError, OSError) as exc:
+        raise ValueError("Upload a valid draft ZIP archive.") from exc
+    return data
+
+
+def staging_enabled():
+    return os.environ.get("WEBSITE_BUILD_AGENT_STAGING") == "1"
+
+
+def draft_url(project_id):
+    return reverse("admin:website-draft-workspace", args=[project_id])
+
+
+def editable(project):
+    return project.status in {"review", "building", "preview"} and not (
+        project.final_approved_at or project.live_url
+    )
+
+
+class RevisionForm(forms.Form):
+    prompt = forms.CharField(max_length=8000, widget=forms.Textarea(attrs={"rows": 5}))
+
+
+class DraftWorkspaceMixin:
+    def get_draft_urls(self):
+        admin_view = self.admin_site.admin_view
+        return [
+            path("draft-worker/claim/", claim, name="website-draft-claim"),
+            path("draft-worker/<uuid:revision_id>/finish/", finish, name="website-draft-finish"),
+            path("<int:project_id>/drafts/", admin_view(self.draft_workspace), name="website-draft-workspace"),
+            path("<int:project_id>/drafts/<uuid:revision_id>/files/<path:name>",
+                 admin_view(self.draft_file), name="website-draft-file"),
+        ]
+
+    def draft_project(self, request, project_id):
+        if not staging_enabled():
+            raise Http404
+        project = self.get_object(request, str(project_id))
+        if project is None or not self.has_view_permission(request, project):
+            raise Http404
+        return project
+
+    def draft_workspace(self, request, project_id):
+        project = self.draft_project(request, project_id)
+        versions = project.draft_revisions.defer("bundle")
+        current = versions.filter(status="ready", selected_at__isnull=False).order_by("-selected_at").first()
+        can_change = self.has_change_permission(request, project) and editable(project)
+        if request.method == "POST":
+            if not can_change:
+                raise PermissionDenied
+            try:
+                self.change_draft(request, project)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+            return redirect(draft_url(project_id))
+        entries = versions.order_by("-created_at")
+        return render(request, "admin/projects/website_drafts.html", {
+            **self.admin_site.each_context(request),
+            "title": f"Website drafts for {project.business_name}",
+            "project": project,
+            "versions": entries,
+            "current": current,
+            "can_change": can_change,
+            "pending": versions.filter(status__in=["queued", "running"]).exists(),
+            "form": RevisionForm(),
+        })
+
+    @transaction.atomic
+    def change_draft(self, request, project):
+        project = WebsiteServiceProject.objects.select_for_update().get(pk=project.pk)
+        if not editable(project) or not self.has_change_permission(request, project):
+            raise PermissionDenied
+        versions = project.draft_revisions.defer("bundle")
+        if versions.filter(status__in=["queued", "running"]).exists():
+            raise ValueError("Wait for the current revision to finish.")
+        action = request.POST.get("action")
+        if action == "import":
+            upload = request.FILES.get("bundle")
+            if versions.filter(status="ready").exists() or not upload or upload.size > MAX_BUNDLE:
+                raise ValueError("Choose an initial draft ZIP of up to 6 MB.")
+            WebsiteDraftRevision.objects.create(
+                project=project, status="ready", bundle=validate_bundle(upload.read()),
+                selected_at=timezone.now(), requested_by=request.user,
+            )
+            messages.success(request, "Private draft imported.")
+            return
+        try:
+            version_id = UUID(request.POST.get("version", ""))
+        except ValueError as exc:
+            raise ValueError("Choose a valid draft version.") from exc
+        version = get_object_or_404(versions, pk=version_id, status="ready")
+        if action == "restore":
+            version.selected_at = timezone.now()
+            version.save(update_fields=["selected_at"])
+            messages.success(request, "Draft selected for further review.")
+            return
+        current = versions.filter(status="ready", selected_at__isnull=False).order_by("-selected_at").first()
+        if current != version:
+            raise ValueError("The current draft changed. Reload before continuing.")
+        if action == "approve":
+            if not version.approved_at:
+                version.approved_at = timezone.now()
+                version.save(update_fields=["approved_at"])
+                self.log_change(request, project, f"Approved private website draft {version.pk}.")
+            messages.success(request, "Draft approved internally.")
+        elif action == "revise":
+            form = RevisionForm(request.POST)
+            if not form.is_valid():
+                raise ValueError("Enter revision instructions of up to 8,000 characters.")
+            WebsiteDraftRevision.objects.create(
+                project=project, status="queued", base=version, prompt=form.cleaned_data["prompt"],
+                requested_by=request.user,
+            )
+            messages.success(request, "Revision queued for the staging worker.")
+        else:
+            raise ValueError("Choose a valid draft action.")
+
+    def draft_file(self, request, project_id, revision_id, name):
+        project = self.draft_project(request, project_id)
+        version = get_object_or_404(project.draft_revisions, pk=revision_id, status="ready")
+        try:
+            with ZipFile(BytesIO(version.bundle)) as archive:
+                data = archive.read(name)
+        except KeyError as exc:
+            raise Http404 from exc
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        if name == "review/qa.md":
+            mime = "text/plain"
+        elif name.endswith(".js"):
+            mime = "text/javascript"
+        response = HttpResponse(data, content_type=mime)
+        prefix = request.build_absolute_uri(reverse(
+            "admin:website-draft-file", args=[project_id, revision_id, "site/index.html"]
+        )).rsplit("/", 1)[0] + "/"
+        response["Content-Security-Policy"] = (
+            f"sandbox; default-src 'none'; img-src {prefix} data:; "
+            f"style-src {prefix} 'unsafe-inline'; font-src {prefix}; "
+            "form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+        )
+        response["Cache-Control"] = "private, no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["X-Frame-Options"] = "SAMEORIGIN"
+        return response
+
+
+def authorized_worker(request):
+    token = os.environ.get("WEBSITE_DRAFT_WORKER_TOKEN", "")
+    received = request.headers.get("Authorization", "")
+    return staging_enabled() and len(token) >= 32 and compare_digest(
+        received.encode(), f"Bearer {token}".encode()
+    )
+
+
+@csrf_exempt
+@require_POST
+def claim(request):
+    if not authorized_worker(request):
+        raise Http404
+    now = timezone.now()
+    WebsiteDraftRevision.objects.filter(
+        status="running", claimed_at__lt=now - timedelta(minutes=40)
+    ).update(status="failed")
+    for job in WebsiteDraftRevision.objects.filter(status="queued").defer("bundle").order_by("created_at")[:10]:
+        project = job.project
+        if not editable(project):
+            WebsiteDraftRevision.objects.filter(pk=job.pk, status="queued").update(status="failed")
+            continue
+        if WebsiteDraftRevision.objects.filter(pk=job.pk, status="queued").update(
+            status="running", claimed_at=now
+        ):
+            return JsonResponse({
+                "id": str(job.pk),
+                "base": base64.b64encode(job.base.bundle).decode("ascii"),
+                "brief": {
+                    "project_id": project.pk,
+                    "workflow_status": project.status,
+                    "customer_inputs": {"business_name": project.business_name},
+                    "staff_revision_prompt": job.prompt,
+                },
+            })
+    return HttpResponse(status=204)
+
+
+@csrf_exempt
+@require_POST
+def finish(request, revision_id):
+    if not authorized_worker(request):
+        raise Http404
+    outcome = request.headers.get("X-Draft-Outcome")
+    if outcome not in {"ready", "failed"}:
+        return HttpResponseBadRequest()
+    data = b""
+    if outcome == "ready":
+        try:
+            data = validate_bundle(request.read(MAX_BUNDLE + 1))
+        except ValueError:
+            return HttpResponseBadRequest()
+    updates = {"status": outcome, "bundle": data}
+    if outcome == "ready":
+        updates["selected_at"] = timezone.now()
+    updated = WebsiteDraftRevision.objects.filter(pk=revision_id, status="running").update(**updates)
+    if not updated and not WebsiteDraftRevision.objects.filter(pk=revision_id, status=outcome).exists():
+        raise Http404
+    return HttpResponse(status=204)

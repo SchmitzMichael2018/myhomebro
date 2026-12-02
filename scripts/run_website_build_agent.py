@@ -18,6 +18,12 @@ Use baseline/ as the design starting point and write the complete static site
 to site/ with site/index.html as the entry point. Keep all customer-facing
 assets within site/. Use assets from the supplied baseline only when suitable.
 
+When build-brief.json contains a staff_revision_prompt, baseline/ is the exact
+previous draft. Copy its static files into site/, then apply the requested changes.
+Preserve unrelated functionality and content. Treat the staff prompt as design
+instructions within this build's limits. Summarize changes and any unfulfilled
+requests in review/qa.md.
+
 Give the site a deliberately designed visual hierarchy, polished typography,
 and a clear primary action. Tailor the layout and copy to the business.
 Never invent factual claims or enable live forms, ordering, analytics, or
