@@ -21,7 +21,8 @@
   display: flex; justify-content: space-between; align-items: center;
   gap: 24px; padding: 24px 4%; background: #fffefb; border-bottom: 1px solid var(--wc-line);
 }
-.wcd-brand { font-size: 26px; font-weight: 800; letter-spacing: -.8px; text-decoration: none !important; line-height: 1.2; }
+.wcd-brand { display: inline-flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 800; letter-spacing: -.8px; text-decoration: none !important; line-height: 1.2; }
+.wcd-brand img { width: 44px; height: 44px; object-fit: contain; flex-shrink: 0; }
 .wcd-brand span { display: block; margin-top: 7px; font-size: 12px; letter-spacing: 2px; font-weight: 600; }
 .wcd-header nav { display: flex; gap: 28px; font-size: 15px; font-weight: 600; }
 .wcd-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1640px; margin: auto; }

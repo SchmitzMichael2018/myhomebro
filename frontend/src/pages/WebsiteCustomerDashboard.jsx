@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import api, { getAccessToken } from '../api';
 import LoginForm from '../components/LoginForm.jsx';
+import logo from '../assets/myhomebro_logo.png';
 import { WEBSITE_TEMPLATES, findWebsiteTemplate, websiteTemplateDemoUrl } from '../lib/websiteTemplates.js';
 import './WebsiteCustomerDashboard.css';
 import RestaurantMenuEditor from '../components/RestaurantMenuEditor.jsx';
@@ -119,7 +120,7 @@ function Workspace() {
     });
   }
   return h('div', { className: 'wcd', 'data-testid': 'website-customer-dashboard' },
-    h('header', { className: 'wcd-header' }, h(Link, { to: '/webdesign', className: 'wcd-brand' }, 'MyHomeBro', h('span', null, 'WEB DESIGN')), h('nav', null, h(Link, { to: '/webdesign#templates' }, 'Template gallery'), h(Link, { to: '/app' }, 'MyHomeBro account'))),
+    h('header', { className: 'wcd-header' }, h(Link, { to: '/webdesign', className: 'wcd-brand' }, h('img', { src: logo, alt: '', width: 44, height: 44 }), h('div', null, 'MyHomeBro', h('span', null, 'WEB DESIGN'))), h('nav', null, h(Link, { to: '/webdesign#templates' }, 'Template gallery'), h(Link, { to: '/app' }, 'MyHomeBro account'))),
     h('div', { className: 'wcd-layout' },
       h('aside', { className: 'wcd-sidebar' }, h('p', { className: 'wcd-eyebrow' }, 'CUSTOMER WORKSPACE'), h('h2', null, 'Your websites'),
         ...projects.map(row => h('button', { key: row.id, type: 'button', disabled: busy, className: project?.id === row.id ? 'wcd-project active' : 'wcd-project', onClick: () => select(row) }, h('strong', null, row.business_name), h('span', null, row.status_label))),
