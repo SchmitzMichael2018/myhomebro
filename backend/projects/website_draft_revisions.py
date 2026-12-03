@@ -30,7 +30,7 @@ CLIENT_PREVIEW_SALT = "myhomebro.website-client-draft"
 
 
 def client_preview_path(project_id, revision_id, access="workspace", name="index.html"):
-    return reverse(CLIENT_PREVIEW_ROUTE, args=[project_id, revision_id, access, name])
+    return reverse(f"projects:{CLIENT_PREVIEW_ROUTE}", args=[project_id, revision_id, access, name])
 
 
 def shared_revision_id(project):
