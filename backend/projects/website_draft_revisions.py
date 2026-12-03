@@ -70,6 +70,22 @@ def editable(project):
     )
 
 
+def queue_paid_initial_draft(project):
+    """Called with the project row locked by the payment transaction."""
+    if not (
+        staging_enabled()
+        and os.environ.get("WEBSITE_BUILD_AUTO_QUEUE_STAGING") == "1"
+        and project.status in {"brief", "review", "building"}
+        and not (project.final_approved_at or project.live_url or project.preview_url)
+        and re.fullmatch(r"[a-z]+(?:-[a-z]+)*", project.template_id)
+        and not project.draft_revisions.exists()
+    ):
+        return
+    project.draft_revisions.create(status="queued", generate_images=False)
+    project.status = "building"
+    project.save(update_fields=["status", "updated_at"])
+
+
 class RevisionForm(forms.Form):
     prompt = forms.CharField(max_length=8000, widget=forms.Textarea(attrs={"rows": 5}))
     generate_images = forms.BooleanField(
@@ -235,12 +251,29 @@ def claim(request):
     ).update(status="failed")
     for job in WebsiteDraftRevision.objects.filter(status="queued").defer("bundle").order_by("created_at")[:10]:
         project = job.project
-        if not editable(project):
+        if not editable(project) or (job.base_id is None and project.payment_status != "paid"):
             WebsiteDraftRevision.objects.filter(pk=job.pk, status="queued").update(status="failed")
             continue
         if WebsiteDraftRevision.objects.filter(pk=job.pk, status="queued").update(
             status="running", claimed_at=now
         ):
+            if job.base_id is None:
+                return JsonResponse({
+                    "id": str(job.pk),
+                    "template_id": project.template_id,
+                    "brief": {
+                        "project_id": project.pk,
+                        "workflow_status": project.status,
+                        "customer_inputs": {
+                            "business_name": project.business_name,
+                            "business_type": project.business_type,
+                            "description": project.description,
+                            "services": project.services,
+                            "design_notes": project.design_notes,
+                        },
+                        "scope": "Build a private informational draft. Leave pickup ordering and delivery out.",
+                    },
+                })
             return JsonResponse({
                 "id": str(job.pk),
                 "base": base64.b64encode(job.base.bundle).decode("ascii"),
