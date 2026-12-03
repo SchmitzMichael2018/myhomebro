@@ -12,16 +12,73 @@ from zipfile import BadZipFile, ZipFile
 
 from django import forms
 from django.contrib import messages
+from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import path, reverse
+from django.urls import Resolver404, path, resolve, reverse
+from urllib.parse import urlsplit
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_safe
 
 from .models_website_service import WebsiteDraftRevision, WebsiteServiceProject
+
+CLIENT_PREVIEW_ROUTE = "website-client-draft-file"
+CLIENT_PREVIEW_SALT = "myhomebro.website-client-draft"
+
+
+def client_preview_path(project_id, revision_id, access="workspace", name="index.html"):
+    return reverse(CLIENT_PREVIEW_ROUTE, args=[project_id, revision_id, access, name])
+
+
+def shared_revision_id(project):
+    if not project.preview_url:
+        return None
+    try:
+        match = resolve(urlsplit(project.preview_url).path)
+    except (Resolver404, ValueError):
+        return None
+    if (match.url_name == CLIENT_PREVIEW_ROUTE and match.kwargs["access"] == "workspace"
+            and match.kwargs["project_id"] == project.pk):
+        return match.kwargs["revision_id"]
+    return None
+
+
+def preview_signature(project, revision_id):
+    return f"{project.pk}:{project.owner_id}:{revision_id}"
+
+
+def client_preview_url(request, project):
+    revision_id = shared_revision_id(project)
+    if revision_id is None:
+        return project.preview_url
+    if not staging_enabled() or project.payment_status != "paid":
+        return ""
+    access = signing.TimestampSigner(salt=CLIENT_PREVIEW_SALT).sign(preview_signature(project, revision_id))
+    return request.build_absolute_uri(client_preview_path(project.pk, revision_id, access))
+
+
+@require_safe
+def client_draft_file(request, project_id, revision_id, access, name):
+    if not staging_enabled():
+        raise Http404
+    project = get_object_or_404(WebsiteServiceProject, pk=project_id, payment_status="paid")
+    if shared_revision_id(project) != revision_id:
+        raise Http404
+    try:
+        signature = signing.TimestampSigner(salt=CLIENT_PREVIEW_SALT).unsign(access, max_age=3600)
+    except signing.BadSignature as exc:
+        raise Http404 from exc
+    if not compare_digest(signature, preview_signature(project, revision_id)):
+        raise Http404
+    if PurePosixPath(name).suffix.lower() not in STATIC_SUFFIXES:
+        raise Http404
+    version = get_object_or_404(project.draft_revisions, pk=revision_id, status="ready", approved_at__isnull=False)
+    prefix = request.build_absolute_uri(client_preview_path(project_id, revision_id, access)).rsplit("/", 1)[0] + "/"
+    return draft_asset_response(version, f"site/{name}", prefix)
+
 
 MAX_BUNDLE = 6 * 1024 * 1024
 STATIC_SUFFIXES = {".html", ".css", ".js", ".json", ".svg", ".png", ".jpg", ".jpeg", ".webp",
@@ -154,6 +211,7 @@ class DraftWorkspaceMixin:
             "versions": entries,
             "current": current,
             "can_change": can_change,
+            "shared_revision_id": shared_revision_id(project),
             "can_build_first_draft": can_change and initial_draft_available(project),
             "pending": pending,
             "latest_revision": entries.first(),
@@ -204,6 +262,24 @@ class DraftWorkspaceMixin:
                 version.save(update_fields=["approved_at"])
                 self.log_change(request, project, f"Approved private website draft {version.pk}.")
             messages.success(request, "Draft approved internally.")
+        elif action == "send_to_client":
+            if project.payment_status != "paid" or not version.approved_at:
+                raise ValueError("Confirm payment and approve the current draft before sending it.")
+            if shared_revision_id(project) == version.pk:
+                messages.info(request, "This draft is already shared with the client.")
+                return
+            from .services.website_service import queue_website_notification
+
+            project.preview_url = request.build_absolute_uri(client_preview_path(project.pk, version.pk))
+            project.status = "preview"
+            project.next_step = "Review the website preview and send feedback or approve the design."
+            project.save(update_fields=["preview_url", "status", "next_step", "updated_at"])
+            self.log_change(request, project, f"Shared private website draft {version.pk} with the client.")
+            queue_website_notification(
+                project, "preview_available", "Your website preview is ready",
+                "Open your website workspace to review your draft and send feedback.", "customer",
+            )
+            messages.success(request, "Draft shared in the client workspace.")
         elif action == "revise":
             form = RevisionForm(request.POST)
             if not form.is_valid():
@@ -220,30 +296,35 @@ class DraftWorkspaceMixin:
     def draft_file(self, request, project_id, revision_id, name):
         project = self.draft_project(request, project_id)
         version = get_object_or_404(project.draft_revisions, pk=revision_id, status="ready")
-        try:
-            with ZipFile(BytesIO(version.bundle)) as archive:
-                data = archive.read(name)
-        except KeyError as exc:
-            raise Http404 from exc
-        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
-        if name == "review/qa.md":
-            mime = "text/plain; charset=utf-8"
-        elif name.endswith(".js"):
-            mime = "text/javascript"
-        response = HttpResponse(data, content_type=mime)
         prefix = request.build_absolute_uri(reverse(
             "admin:website-draft-file", args=[project_id, revision_id, "site/index.html"]
         )).rsplit("/", 1)[0] + "/"
-        response["Content-Security-Policy"] = (
-            f"sandbox allow-same-origin; default-src 'none'; img-src {prefix} data:; "
-            f"style-src {prefix} 'unsafe-inline'; font-src {prefix}; "
-            "script-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
-        )
-        response["Cache-Control"] = "private, no-store"
-        response["Referrer-Policy"] = "no-referrer"
-        response["X-Content-Type-Options"] = "nosniff"
-        response["X-Frame-Options"] = "SAMEORIGIN"
-        return response
+        return draft_asset_response(version, name, prefix)
+
+
+def draft_asset_response(version, name, prefix):
+    try:
+        with ZipFile(BytesIO(version.bundle)) as archive:
+            data = archive.read(name)
+    except KeyError as exc:
+        raise Http404 from exc
+    mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    if name == "review/qa.md":
+        mime = "text/plain; charset=utf-8"
+    elif name.endswith(".js"):
+        mime = "text/javascript"
+    response = HttpResponse(data, content_type=mime)
+    response["Content-Security-Policy"] = (
+        f"sandbox allow-same-origin; default-src 'none'; img-src {prefix} data:; "
+        f"style-src {prefix} 'unsafe-inline'; font-src {prefix}; "
+        "script-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
+    )
+    response["Cache-Control"] = "private, no-store"
+    response["Referrer-Policy"] = "no-referrer"
+    response["X-Content-Type-Options"] = "nosniff"
+    response["X-Frame-Options"] = "SAMEORIGIN"
+    return response
+
 
 
 def authorized_worker(request):
