@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
+from rest_framework.test import APIClient
 
 from .models_website_service import WebsiteDraftRevision, WebsiteServiceProject
 
@@ -66,7 +67,7 @@ class PrivateDraftRevisionTests(TestCase):
         self.assertEqual(claimed.json()["brief"]["staff_revision_prompt"], "Add a sample photo")
         self.assertTrue(claimed.json()["brief"]["generate_images"])
         self.assertEqual(status(), "running")
-        self.assertContains(self.client.get(self.workspace), "Processing your revision")
+        self.assertContains(self.client.get(self.workspace), "Revision building")
         self.assertEqual(self.client.post(self.claim, **self.token).status_code, 204)
         finish = reverse("admin:website-draft-finish", args=[revision.pk])
         for _ in range(2):
@@ -103,3 +104,41 @@ class PrivateDraftRevisionTests(TestCase):
         with patch.dict(os.environ, {"WEBSITE_BUILD_AGENT_STAGING": "0"}):
             self.assertEqual(self.client.get(self.workspace).status_code, 404)
             self.assertEqual(self.client.post(self.claim, **self.token).status_code, 404)
+
+    def test_send_approved_draft_to_project_owner(self):
+        initial = self.import_draft()
+        self.project.payment_status = "paid"
+        self.project.save(update_fields=["payment_status"])
+        send = {"action": "send_to_client", "version": initial.pk}
+        self.client.post(self.workspace, send)
+        self.project.refresh_from_db()
+        self.assertFalse(self.project.preview_url)
+
+        self.client.post(self.workspace, {"action": "approve", "version": initial.pk})
+        with patch("projects.services.website_service.send_website_notification") as notify:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(self.workspace, send)
+                self.client.post(self.workspace, send)
+            notify.assert_called_once()
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.status, "preview")
+        self.assertIsNone(self.project.final_approved_at)
+
+        detail = reverse("website-service-projects-detail", args=[self.project.pk])
+        api = APIClient()
+        api.force_authenticate(user=self.staff)
+        self.assertEqual(api.get(detail).status_code, 404)
+        api.force_authenticate(user=self.customer)
+        preview = api.get(detail).json()["preview_url"]
+        self.assertNotEqual(preview, self.project.preview_url)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(self.project.preview_url).status_code, 404)
+        page = self.client.get(preview)
+        self.assertContains(page, "Fictional draft")
+        self.assertIn("script-src 'none'", page["Content-Security-Policy"])
+        self.assertEqual(self.client.get(preview.replace("/index.html", "/review/qa.md")).status_code, 404)
+
+        self.project.preview_url = ""
+        self.project.save(update_fields=["preview_url"])
+        self.assertEqual(self.client.get(preview).status_code, 404)
