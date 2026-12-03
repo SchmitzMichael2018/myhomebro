@@ -2,14 +2,14 @@
 {% block content %}
 <p><a href="{% url 'admin:projects_websiteserviceproject_change' project.pk %}">Back to website project</a></p>
 {% if pending %}
-<section id="revision-progress" data-revision="{{ pending.pk }}" aria-label="Revision progress">
+<section id="revision-progress" data-revision="{{ pending.pk }}" data-job-label="{% if pending.base_id %}Revision{% else %}First draft{% endif %}" aria-label="Revision progress">
   <progress aria-label="Revision in progress"></progress>
-  <strong role="status" id="revision-status">{% if pending.status == "running" %}Processing your revision{% else %}Revision queued{% endif %}</strong>
-  <p id="revision-update-note">This page checks for updates automatically. You can keep reviewing the current draft.</p>
+  <strong role="status" id="revision-status">{% if pending.status == "running" %}{% if pending.base_id %}Revision building{% else %}First draft building{% endif %}{% else %}{% if pending.base_id %}Revision queued{% else %}First draft queued{% endif %}{% endif %}</strong>
+  <p id="revision-update-note">This page checks for updates automatically. {% if current %}You can keep reviewing the current draft.{% endif %}</p>
   <p><a href="{{ request.path }}">Refresh status now</a></p>
 </section>
 {% elif latest_revision.status == "failed" %}
-<p role="status"><strong>The latest revision failed.</strong> The previous draft is still available. You can submit another request below.</p>
+<p role="status"><strong>{% if current %}The latest revision failed.{% else %}The first draft build failed.{% endif %}</strong> You can try again below.</p>
 {% elif latest_revision.base_id and latest_revision.status == "ready" %}
 <p role="status"><strong>The latest revision is ready.</strong></p>
 {% endif %}
@@ -32,6 +32,13 @@
 </form>
 {% endif %}
 {% elif can_change and not pending %}
+{% if can_build_first_draft %}
+<h2>Build the first draft</h2>
+<form method="post">
+  {% csrf_token %}
+  <button type="submit" name="action" value="build_initial">Build first draft</button>
+</form>
+{% endif %}
 <h2>Import the first draft</h2>
 <form method="post" enctype="multipart/form-data">
   {% csrf_token %}
@@ -101,7 +108,7 @@
         window.location.reload();
         return;
       }
-      const message = status === "running" ? "Processing your revision" : "Revision queued";
+      const message = status === "running" ? progress.dataset.jobLabel + " building" : progress.dataset.jobLabel + " queued";
       if (label.textContent !== message) label.textContent = message;
       if (note.textContent !== automaticNote) note.textContent = automaticNote;
     } catch {
