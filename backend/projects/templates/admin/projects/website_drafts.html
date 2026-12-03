@@ -16,7 +16,7 @@
 {% if current %}
 <h2>Current draft</h2>
 {% if current.approved_at %}<p>Internally approved {{ current.approved_at }}.</p>{% endif %}
-<p><a href="{% url 'admin:website-draft-file' project.pk current.pk 'site/index.html' %}" target="_blank" rel="noopener">Open draft in new tab</a> �
+<p><a href="{% url 'admin:website-draft-file' project.pk current.pk 'site/index.html' %}" target="_blank" rel="noopener">Open draft in new tab</a> &middot;
 <a href="{% url 'admin:website-draft-file' project.pk current.pk 'review/qa.md' %}" target="_blank" rel="noopener">Read QA report</a></p>
 <iframe title="Current private website draft" sandbox="allow-same-origin" referrerpolicy="no-referrer" style="width:100%;height:34rem;border:1px solid var(--hairline-color)" src="{% url 'admin:website-draft-file' project.pk current.pk 'site/index.html' %}"></iframe>
 <p>Interactive scripts are disabled in this staff preview.</p>
@@ -28,8 +28,14 @@
   {{ form.as_p }}
   <button type="submit" name="action" value="revise">Queue revision</button>
   <span id="revision-submitting" role="status" hidden><progress aria-label="Submitting revision"></progress> Submitting your revision.</span>
-  {% if not current.approved_at %}<button type="submit" name="action" value="approve" formnovalidate>Approve this draft internally</button>{% endif %}
 </form>
+{% if not current.approved_at %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ current.pk }}">
+  <button type="submit" name="action" value="approve">Approve draft internally</button>
+</form>
+{% endif %}
 {% endif %}
 {% elif can_change and not pending %}
 {% if can_build_first_draft %}
@@ -51,18 +57,18 @@
 <ul>
 {% for version in versions %}
   <li>
-    {{ version.created_at }} � {{ version.status|title }}
-    {% if version == current %} � Current draft{% endif %}
-    {% if version.approved_at %} � Internally approved{% endif %}
+    {{ version.created_at }} &middot; {{ version.status|title }}
+    {% if version == current %} &middot; Current draft{% endif %}
+    {% if version.approved_at %} &middot; Internally approved{% endif %}
     {% if version.prompt %}<p>{{ version.prompt|linebreaksbr }}</p>{% endif %}
     {% if version.status == "ready" %}
-      <a href="{% url 'admin:website-draft-file' project.pk version.pk 'site/index.html' %}" target="_blank" rel="noopener">View version</a> �
+      <a href="{% url 'admin:website-draft-file' project.pk version.pk 'site/index.html' %}" target="_blank" rel="noopener">View version</a> &middot;
       <a href="{% url 'admin:website-draft-file' project.pk version.pk 'review/qa.md' %}" target="_blank" rel="noopener">QA report</a>
       {% if can_change and not pending and version != current %}
       <form method="post">
         {% csrf_token %}
         <input type="hidden" name="version" value="{{ version.pk }}">
-        <button type="submit" name="action" value="restore">Use this version</button>
+        <button type="submit" name="action" value="restore">Make current staff draft</button>
       </form>
       {% endif %}
     {% endif %}
