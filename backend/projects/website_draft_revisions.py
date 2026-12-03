@@ -70,20 +70,27 @@ def editable(project):
     )
 
 
-def queue_paid_initial_draft(project):
-    """Called with the project row locked by the payment transaction."""
-    if not (
+def initial_draft_available(project):
+    return (
         staging_enabled()
-        and os.environ.get("WEBSITE_BUILD_AUTO_QUEUE_STAGING") == "1"
-        and project.status in {"brief", "review", "building"}
+        and project.payment_status == "paid"
+        and project.status in {"review", "building"}
         and not (project.final_approved_at or project.live_url or project.preview_url)
-        and re.fullmatch(r"[a-z]+(?:-[a-z]+)*", project.template_id)
-        and not project.draft_revisions.exists()
-    ):
-        return
-    project.draft_revisions.create(status="queued", generate_images=False)
+        and re.fullmatch(r"[a-z]+(?:-[a-z]+)*", project.template_id) is not None
+        and not project.draft_revisions.exclude(status="failed").exists()
+    )
+
+
+def create_initial_draft(project, requested_by=None):
+    """Called inside a transaction holding the project row lock."""
+    project.draft_revisions.create(status="queued", requested_by=requested_by)
     project.status = "building"
     project.save(update_fields=["status", "updated_at"])
+
+
+def queue_paid_initial_draft(project):
+    if os.environ.get("WEBSITE_BUILD_AUTO_QUEUE_STAGING") == "1" and initial_draft_available(project):
+        create_initial_draft(project)
 
 
 class RevisionForm(forms.Form):
@@ -147,6 +154,7 @@ class DraftWorkspaceMixin:
             "versions": entries,
             "current": current,
             "can_change": can_change,
+            "can_build_first_draft": can_change and initial_draft_available(project),
             "pending": pending,
             "latest_revision": entries.first(),
             "form": RevisionForm(),
@@ -161,6 +169,12 @@ class DraftWorkspaceMixin:
         if versions.filter(status__in=["queued", "running"]).exists():
             raise ValueError("Wait for the current revision to finish.")
         action = request.POST.get("action")
+        if action == "build_initial":
+            if not initial_draft_available(project):
+                raise ValueError("A paid staging project with a selected template and no active draft is required.")
+            create_initial_draft(project, requested_by=request.user)
+            messages.success(request, "First draft queued for the staging worker.")
+            return
         if action == "import":
             upload = request.FILES.get("bundle")
             if versions.filter(status="ready").exists() or not upload or upload.size > MAX_BUNDLE:
