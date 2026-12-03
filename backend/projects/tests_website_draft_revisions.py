@@ -124,7 +124,7 @@ class PrivateDraftRevisionTests(TestCase):
         self.assertEqual(self.project.status, "preview")
         self.assertIsNone(self.project.final_approved_at)
 
-        detail = reverse("website-service-projects-detail", args=[self.project.pk])
+        detail = reverse("projects:website-service-projects-detail", args=[self.project.pk])
         api = APIClient()
         api.force_authenticate(user=self.staff)
         self.assertEqual(api.get(detail).status_code, 404)
