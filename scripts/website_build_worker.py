@@ -9,9 +9,11 @@ import tempfile
 import time
 
 from run_website_build_agent import build_workspace, prepare_workspace
+from website_revision_transport import configured_transport, run_remote_revision
 
 
 def serve(queue, executable, once):
+    transport = configured_transport()
     with (queue / '.worker.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         # A claimed job left by a stopped worker requires a deliberate retry.
@@ -36,6 +38,8 @@ def serve(queue, executable, once):
 
             if once:
                 return
+            if transport:
+                run_remote_revision(transport, queue, executable)
             time.sleep(5)
 
 

@@ -103,3 +103,17 @@
   .wd-gallery-grid, .wd-journey { grid-template-columns: minmax(0, 1fr); }
   .wd-template-image, .wd-hero-preview .wd-template-image { min-height: 230px; }
 }
+
+.wd-offerings { scroll-margin-top: 24px; }
+.wd-offerings > h2:not(:first-child) { margin-top: 36px; }
+.wd-offer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+.wd-offer-card { padding: 22px; border: 1px solid #dce5df; border-radius: 16px; background: #fff; }
+.wd-offer-card h3 { margin: 0 0 10px; }
+.wd-offer-card p { margin: 0; }
+.wd-offer-card .wd-offer-price { margin-bottom: 10px; font-size: 22px; font-weight: 800; }
+.wd-offerings > .wd-small { margin: 18px 0; }

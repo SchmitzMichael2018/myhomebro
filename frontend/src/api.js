@@ -262,7 +262,9 @@ export function clearAuth(redirect = false) {
   clearPwaDrafts().catch(() => {});
 
   if (redirect && typeof window !== "undefined") {
-    if (window.location.pathname !== "/") {
+    if (/^\/webdesign\/dashboard\/?$/.test(window.location.pathname)) {
+      window.location.reload();
+    } else if (window.location.pathname !== "/") {
       window.location.assign("/");
     }
   }

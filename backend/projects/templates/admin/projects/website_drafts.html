@@ -1,0 +1,115 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p><a href="{% url 'admin:projects_websiteserviceproject_change' project.pk %}">Back to website project</a></p>
+{% if pending %}
+<section id="revision-progress" data-revision="{{ pending.pk }}" aria-label="Revision progress">
+  <progress aria-label="Revision in progress"></progress>
+  <strong role="status" id="revision-status">{% if pending.status == "running" %}Processing your revision{% else %}Revision queued{% endif %}</strong>
+  <p id="revision-update-note">This page checks for updates automatically. You can keep reviewing the current draft.</p>
+  <p><a href="{{ request.path }}">Refresh status now</a></p>
+</section>
+{% elif latest_revision.status == "failed" %}
+<p role="status"><strong>The latest revision failed.</strong> The previous draft is still available. You can submit another request below.</p>
+{% elif latest_revision.base_id and latest_revision.status == "ready" %}
+<p role="status"><strong>The latest revision is ready.</strong></p>
+{% endif %}
+{% if current %}
+<h2>Current draft</h2>
+{% if current.approved_at %}<p>Internally approved {{ current.approved_at }}.</p>{% endif %}
+<p><a href="{% url 'admin:website-draft-file' project.pk current.pk 'site/index.html' %}" target="_blank" rel="noopener">Open draft in new tab</a> �
+<a href="{% url 'admin:website-draft-file' project.pk current.pk 'review/qa.md' %}" target="_blank" rel="noopener">Read QA report</a></p>
+<iframe title="Current private website draft" sandbox="allow-same-origin" referrerpolicy="no-referrer" style="width:100%;height:34rem;border:1px solid var(--hairline-color)" src="{% url 'admin:website-draft-file' project.pk current.pk 'site/index.html' %}"></iframe>
+<p>Interactive scripts are disabled in this staff preview.</p>
+{% if can_change and not pending %}
+<h2>Request a revision</h2>
+<form method="post" id="revision-form">
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ current.pk }}">
+  {{ form.as_p }}
+  <button type="submit" name="action" value="revise">Queue revision</button>
+  <span id="revision-submitting" role="status" hidden><progress aria-label="Submitting revision"></progress> Submitting your revision.</span>
+  {% if not current.approved_at %}<button type="submit" name="action" value="approve" formnovalidate>Approve this draft internally</button>{% endif %}
+</form>
+{% endif %}
+{% elif can_change and not pending %}
+<h2>Import the first draft</h2>
+<form method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  <label for="bundle">Draft ZIP with site/index.html and review/qa.md</label>
+  <input id="bundle" type="file" name="bundle" accept=".zip" required>
+  <button type="submit" name="action" value="import">Import private draft</button>
+</form>
+{% endif %}
+<h2>Version history</h2>
+<ul>
+{% for version in versions %}
+  <li>
+    {{ version.created_at }} � {{ version.status|title }}
+    {% if version == current %} � Current draft{% endif %}
+    {% if version.approved_at %} � Internally approved{% endif %}
+    {% if version.prompt %}<p>{{ version.prompt|linebreaksbr }}</p>{% endif %}
+    {% if version.status == "ready" %}
+      <a href="{% url 'admin:website-draft-file' project.pk version.pk 'site/index.html' %}" target="_blank" rel="noopener">View version</a> �
+      <a href="{% url 'admin:website-draft-file' project.pk version.pk 'review/qa.md' %}" target="_blank" rel="noopener">QA report</a>
+      {% if can_change and not pending and version != current %}
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="version" value="{{ version.pk }}">
+        <button type="submit" name="action" value="restore">Use this version</button>
+      </form>
+      {% endif %}
+    {% endif %}
+  </li>
+{% empty %}
+  <li>No draft versions yet.</li>
+{% endfor %}
+</ul>
+<script>
+(() => {
+  const form = document.getElementById("revision-form");
+  if (form) {
+    const submitting = document.getElementById("revision-submitting");
+    form.addEventListener("submit", event => {
+      if (!submitting.hidden) {
+        event.preventDefault();
+      } else if (event.submitter?.value === "revise") {
+        submitting.hidden = false;
+        event.submitter.setAttribute("aria-disabled", "true");
+      }
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) {
+        submitting.hidden = true;
+        form.querySelector('[value="revise"]').removeAttribute("aria-disabled");
+      }
+    });
+  }
+
+  const progress = document.getElementById("revision-progress");
+  if (!progress) return;
+  const label = document.getElementById("revision-status");
+  const note = document.getElementById("revision-update-note");
+  const automaticNote = note.textContent;
+  const url = new URL(window.location.pathname, window.location.origin);
+  url.searchParams.set("revision_status", progress.dataset.revision);
+  async function checkStatus() {
+    try {
+      const response = await fetch(url, {cache: "no-store", signal: AbortSignal.timeout(10000)});
+      if (!response.ok || response.redirected) throw new Error("Status unavailable");
+      const {status} = await response.json();
+      if (status === "ready" || status === "failed") {
+        window.location.reload();
+        return;
+      }
+      const message = status === "running" ? "Processing your revision" : "Revision queued";
+      if (label.textContent !== message) label.textContent = message;
+      if (note.textContent !== automaticNote) note.textContent = automaticNote;
+    } catch {
+      note.textContent = "Could not check status. Retrying automatically.";
+    }
+    window.setTimeout(checkStatus, 4000);
+  }
+  window.setTimeout(checkStatus, 4000);
+})();
+</script>
+{% endblock %}
