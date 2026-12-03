@@ -259,6 +259,10 @@ def sync_checkout_completed(session):
         project.stripe_payment_intent_id = session.get("payment_intent") or ""
         project.paid_at = timezone.now()
         project.save(update_fields=["payment_status", "stripe_payment_intent_id", "paid_at", "updated_at"])
+        from ..website_draft_revisions import queue_paid_initial_draft
+
+        if session.get("livemode") is False:
+            queue_paid_initial_draft(project)
         queue_website_notification(project, "payment_confirmed", "Your MyHomeBro website payment is confirmed", "Payment was received. Your project dashboard will show the next build step.", "customer")
         queue_website_notification(project, "payment_confirmed_staff", "Website design payment received", "A website service checkout completed.", "staff")
     return True
