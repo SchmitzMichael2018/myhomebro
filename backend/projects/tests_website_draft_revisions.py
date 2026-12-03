@@ -5,7 +5,7 @@ from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -27,13 +27,14 @@ def bundle(extra=None):
     "WEBSITE_DRAFT_IMAGES_ENABLED": "1",
     "WEBSITE_DRAFT_WORKER_TOKEN": "test-token-with-at-least-32-characters",
 })
+@override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
 class PrivateDraftRevisionTests(TestCase):
     def setUp(self):
         users = get_user_model()
         self.staff = users.objects.create_superuser(
-            username="draft-staff", email="draft-staff@example.com", password="test-password"
+            email="draft-staff@example.com", password="test-password"
         )
-        self.customer = users.objects.create_user(username="draft-customer", email="draft-customer@example.com")
+        self.customer = users.objects.create_user(email="draft-customer@example.com")
         self.project = WebsiteServiceProject.objects.create(
             owner=self.customer, business_name="Fictional contractor", status="building"
         )
