@@ -5,6 +5,8 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
+import subprocess
 import tempfile
 import time
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -66,6 +68,20 @@ def export_bundle(workspace):
     return stream.getvalue()
 
 
+def initial_baseline(root, template_id):
+    if not re.fullmatch(r"[a-z]+(?:-[a-z]+)*", template_id):
+        raise ValueError("Invalid website template.")
+    generator = Path(__file__).resolve().with_name("create-customer-website.mjs")
+    subprocess.run(
+        ["node", str(generator), template_id, "initial-draft"],
+        cwd=root,
+        check=True,
+        timeout=30,
+        capture_output=True,
+    )
+    return root / "customer-sites" / "initial-draft"
+
+
 def run_remote_revision(transport, queue, executable):
     try:
         response = post(transport, "claim")
@@ -84,16 +100,19 @@ def run_remote_revision(transport, queue, executable):
             root = Path(directory)
             brief = root / "brief.json"
             brief.write_text(json.dumps(job["brief"]), encoding="utf-8")
-            baseline = root / "inputs"
-            with ZipFile(BytesIO(base64.b64decode(job["base"], validate=True))) as archive:
-                for member in archive.infolist():
-                    if member.is_dir() or not member.filename.startswith("site/"):
-                        continue
-                    target = (baseline / member.filename.removeprefix("site/")).resolve()
-                    if not target.is_relative_to(baseline):
-                        raise ValueError("Invalid baseline location.")
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(archive.read(member))
+            if "template_id" in job:
+                baseline = initial_baseline(root, job["template_id"])
+            else:
+                baseline = root / "inputs"
+                with ZipFile(BytesIO(base64.b64decode(job["base"], validate=True))) as archive:
+                    for member in archive.infolist():
+                        if member.is_dir() or not member.filename.startswith("site/"):
+                            continue
+                        target = (baseline / member.filename.removeprefix("site/")).resolve()
+                        if not target.is_relative_to(baseline):
+                            raise ValueError("Invalid baseline location.")
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(archive.read(member))
             workspace = prepare_workspace(brief, baseline, root)
             allow_images = job["brief"].get("generate_images") is True
             model = configured_image_model() if allow_images else ""
@@ -103,7 +122,7 @@ def run_remote_revision(transport, queue, executable):
                 fulfill_image_requests(workspace, model)
                 data = export_bundle(workspace)
                 outcome = "ready"
-    except (OSError, ValueError, KeyError, RuntimeError, HTTPException, IndexError, TypeError):
+    except (OSError, ValueError, KeyError, RuntimeError, HTTPException, IndexError, TypeError, subprocess.SubprocessError):
         print(f"Revision {job_id}: build or packaging failed", flush=True)
 
     for attempt in range(3):

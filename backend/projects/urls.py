@@ -3,6 +3,7 @@ from __future__ import annotations
 from django.urls import path, include, re_path
 from rest_framework.routers import DefaultRouter
 from .views.website_service import WebsiteServiceProjectViewSet
+from .website_draft_revisions import CLIENT_PREVIEW_ROUTE, client_draft_file
 from .views.restaurant_menu import OwnerMenuView, OwnerMenuPublishView, OwnerMenuUnpublishView, OwnerMenuPhotoView, PublicMenuView, PublicMenuPhotoView
 from rest_framework_nested.routers import NestedDefaultRouter
 
@@ -1374,6 +1375,8 @@ urlpatterns = [
 ]
 
 urlpatterns += [
+    path("website-client-drafts/<int:project_id>/<uuid:revision_id>/<str:access>/<path:name>",
+         client_draft_file, name=CLIENT_PREVIEW_ROUTE),
     path("website-service-projects/<int:pk>/menu/", OwnerMenuView.as_view()),
     path("website-service-projects/<int:pk>/menu/publish/", OwnerMenuPublishView.as_view()),
     path("website-service-projects/<int:pk>/menu/unpublish/", OwnerMenuUnpublishView.as_view()),

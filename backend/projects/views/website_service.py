@@ -16,6 +16,8 @@ from rest_framework.viewsets import ModelViewSet
 from projects.models_website_service import WebsiteServiceMaterial, WebsiteServiceProject, WebsiteServiceRequest
 from projects.services.website_service import ProposalChanged, create_checkout_session, proposal_fingerprint, queue_website_notification
 
+from projects.website_draft_revisions import client_preview_url
+
 TEMPLATES = {"contractor-showcase", "contractor-local", "contractor-premium", "restaurant-food", "restaurant-local", "restaurant-dining"}
 
 
@@ -59,11 +61,16 @@ class ProjectSerializer(serializers.ModelSerializer):
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     checkout_eligible = serializers.SerializerMethodField()
     proposal_fingerprint = serializers.SerializerMethodField()
+    preview_url = serializers.SerializerMethodField()
 
     class Meta:
         model = WebsiteServiceProject
         fields = ["id", "business_name", "business_type", "template_id", "current_website", "description", "services", "contact_details", "design_notes", "status", "status_label", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at", "materials", "requests"]
         read_only_fields = ["id", "status", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at"]
+
+    def get_preview_url(self, obj):
+        request = self.context.get("request")
+        return client_preview_url(request, obj) if request else obj.preview_url
 
     def get_proposal_fingerprint(self, obj):
         if obj.proposal_sent_at and obj.has_complete_proposal:
