@@ -16,7 +16,9 @@ class Receipt(NamedTuple):
 
 
 def open_store(path):
-    db = sqlite3.connect(path, isolation_level=None, timeout=2)
+    options = ({'autocommit': sqlite3.LEGACY_TRANSACTION_CONTROL}
+               if hasattr(sqlite3, 'LEGACY_TRANSACTION_CONTROL') else {})
+    db = sqlite3.connect(path, isolation_level=None, timeout=2, **options)
     db.execute('PRAGMA synchronous=FULL')
     db.execute('CREATE TABLE IF NOT EXISTS review_sim (id TEXT PRIMARY KEY, state TEXT NOT NULL, revision TEXT NOT NULL, corrections INTEGER NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS review_sim_events (id TEXT PRIMARY KEY, revision TEXT NOT NULL, verdict TEXT NOT NULL, outcome TEXT NOT NULL)')
@@ -32,10 +34,17 @@ def valid_id(event_id):
     return isinstance(event_id, str) and re.fullmatch('[a-z0-9-]{1,64}', event_id) is not None
 
 
+def _begin_owned(db):
+    if (db.in_transaction or db.isolation_level is not None or
+            getattr(db, 'autocommit', -1) != -1):
+        raise ValueError('invalid transaction context')
+    db.execute('BEGIN IMMEDIATE')
+
+
 def start(db, revision):
     if not valid_revision(revision):
         raise ValueError('revision')
-    db.execute('BEGIN IMMEDIATE')
+    _begin_owned(db)
     try:
         prior = db.execute('SELECT revision FROM review_sim WHERE id=?', (ASSIGNMENT,)).fetchone()
         if prior and prior[0] != revision:
@@ -55,7 +64,7 @@ def review(db, event_id, revision, verdict):
     """Fixture verdicts only; receipts are not authority to run or deploy."""
     if not valid_id(event_id) or not valid_revision(revision) or verdict not in ('pass', 'correct', 'scope_violation'):
         raise ValueError('invalid fixture')
-    db.execute('BEGIN IMMEDIATE')
+    _begin_owned(db)
     try:
         prior = db.execute('SELECT revision, verdict, outcome FROM review_sim_events WHERE id=?', (event_id,)).fetchone()
         if prior:
@@ -88,7 +97,7 @@ def corrected(db, reservation, prior_revision, new_revision):
     """Record a synthetic replacement revision once, never run an engineer."""
     if not valid_id(reservation) or not valid_revision(prior_revision) or not valid_revision(new_revision) or prior_revision == new_revision:
         raise ValueError('invalid completion')
-    db.execute('BEGIN IMMEDIATE')
+    _begin_owned(db)
     try:
         prior = db.execute('SELECT prior_revision, new_revision FROM review_sim_completions WHERE reservation=?', (reservation,)).fetchone()
         if prior:
@@ -114,7 +123,7 @@ def corrected(db, reservation, prior_revision, new_revision):
 
 def cancel(db):
     """Terminal fixture cancellation; no external worker is contacted."""
-    db.execute('BEGIN IMMEDIATE')
+    _begin_owned(db)
     try:
         row = status(db)
         if not row:
