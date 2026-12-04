@@ -18,7 +18,10 @@ MAX_RECEIPTS = 1000
 
 
 def open_store(path):
-    db = sqlite3.connect(path, timeout=2, isolation_level=None)
+    # Explicit legacy mode keeps BEGIN/commit semantics stable on Python 3.12+.
+    options = ({"autocommit": sqlite3.LEGACY_TRANSACTION_CONTROL}
+               if hasattr(sqlite3, "LEGACY_TRANSACTION_CONTROL") else {})
+    db = sqlite3.connect(path, timeout=2, isolation_level=None, **options)
     db.execute("PRAGMA synchronous=FULL")
     db.execute("PRAGMA foreign_keys=ON")
     db.execute("CREATE TABLE IF NOT EXISTS sim_jobs (id TEXT PRIMARY KEY, base TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL, result TEXT)")
@@ -37,6 +40,13 @@ def _unique_pairs(pairs):
 
 def _reject_constant(value):
     raise ValueError("non-JSON constant")
+
+
+def _owns_transaction_context(db):
+    # Connections are not shared across concurrent callers. Reject caller-owned
+    # transactions and explicit autocommit modes before any ledger mutation.
+    return (not db.in_transaction and db.isolation_level is None and
+            getattr(db, "autocommit", -1) == -1)
 
 
 def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
@@ -69,9 +79,13 @@ def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
             return 403, "scope"
     except (ValueError, AttributeError, RecursionError):
         return 400, "payload"
+    if not _owns_transaction_context(db):
+        return 503, "transaction_context"
     body_hash = hashlib.sha256(raw).hexdigest()
+    began = False
     try:
         db.execute("BEGIN IMMEDIATE")
+        began = True
         prior = db.execute("SELECT body_hash,job_id FROM sim_deliveries WHERE id=?", (delivery,)).fetchone()
         job = db.execute("SELECT base,digest FROM sim_jobs WHERE id=?", (ASSIGNMENT,)).fetchone()
         if (prior and prior != (body_hash, ASSIGNMENT)) or (job and job != (BASE, DIGEST)) or (prior and not job):
@@ -88,13 +102,15 @@ def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
         db.commit()
         return 200, "duplicate" if job else "queued"
     except sqlite3.Error:
-        if db.in_transaction:
+        if began and db.in_transaction:
             db.rollback()
         return 503, "retry"
 
 
 def process(db):
     """One atomic simulated result. Never invokes an external worker."""
+    if not _owns_transaction_context(db):
+        raise ValueError("invalid transaction context")
     result = json.dumps({"id": ASSIGNMENT, "mode": "simulation", "usage_cents": 0, "draft_pr": None}, sort_keys=True)
     db.execute("UPDATE sim_jobs SET state='review',result=? WHERE id=? AND base=? AND digest=? AND state='queued'", (result, ASSIGNMENT, BASE, DIGEST))
     return db.execute("SELECT state,result FROM sim_jobs WHERE id=?", (ASSIGNMENT,)).fetchone()
