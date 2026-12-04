@@ -26,6 +26,19 @@ def open_store(path):
     return db
 
 
+def _unique_pairs(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("duplicate JSON key")
+        obj[key] = value
+    return obj
+
+
+def _reject_constant(value):
+    raise ValueError("non-JSON constant")
+
+
 def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
     """Return a status/code pair. Success for an issue follows durable commit."""
     if enabled is not True or not isinstance(secret, bytes) or not secret:
@@ -41,7 +54,8 @@ def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
         return 400, "delivery"
     delivery = delivery.lower()
     try:
-        event = json.loads(raw)
+        event = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
+                           parse_constant=_reject_constant)
         if type(event) is not dict:
             return 400, "payload"
         repo = event.get("repository", {}).get("id")
