@@ -14,6 +14,7 @@ BASE = "a8a8dbbe9af7469f84f4ca8f4946ef8e4a652d95"
 SPEC = {"id": ASSIGNMENT, "base": BASE, "mode": "simulation", "budget_cents": 0}
 DIGEST = hashlib.sha256(json.dumps(SPEC, sort_keys=True).encode()).hexdigest()
 MAX_BODY = 256 * 1024
+MAX_RECEIPTS = 1000
 
 
 def open_store(path):
@@ -62,6 +63,10 @@ def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
         if (prior and prior != (body_hash, ASSIGNMENT)) or (job and job != (BASE, DIGEST)) or (prior and not job):
             db.rollback()
             return 409, "conflict"
+        # Serialize the capacity decision with admission; never evict receipts.
+        if not prior and db.execute("SELECT count(*) FROM sim_deliveries").fetchone()[0] >= MAX_RECEIPTS:
+            db.rollback()
+            return 503, "receipt_capacity"
         if not job:
             db.execute("INSERT INTO sim_jobs VALUES (?,?,?,?,NULL)", (ASSIGNMENT, BASE, DIGEST, "queued"))
         if not prior:
