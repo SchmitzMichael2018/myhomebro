@@ -12,6 +12,7 @@ from django.utils.html import format_html
 
 from .models_website_service import WebsiteServiceEvent, WebsiteServiceMaterial, WebsiteServiceProject, WebsiteServiceRequest
 from .services.website_service import expire_checkout_for_revision, queue_website_notification
+from .services.website_quote import proposal_scope
 
 
 PROPOSAL_FIELDS = ("proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents")
@@ -93,8 +94,36 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
     readonly_fields = (
         "created_at", "updated_at", *PAYMENT_FIELDS, "final_approved_at", "menu_public_id",
         "menu_draft", "menu_revision", "menu_published", "menu_published_revision", "menu_published_at",
+        "quote_snapshot", "quote_cart_handoff",
     )
     inlines = [WebsiteMaterialInline, WebsiteRequestInline, WebsiteEventInline]
+
+    @staticmethod
+    def can_prefill_quote(obj):
+        return bool(obj and obj.quote_snapshot and obj.status == "review"
+                    and not obj.proposal_sent_at and not obj.paid_at
+                    and not any(getattr(obj, field) for field in PROPOSAL_FIELDS))
+
+    @admin.display(description="Quote cart")
+    def quote_cart_handoff(self, obj):
+        if not obj or not obj.quote_snapshot:
+            return "No quote cart was saved."
+        scope = proposal_scope(obj.quote_snapshot)
+        if self.can_prefill_quote(obj):
+            return format_html('<div><pre>{}</pre><a href="?quote_preview=1">Prefill proposal scope for review</a></div>', scope)
+        return format_html("<pre>{}</pre>", scope)
+
+    def get_form(self, request, obj=None, change=False, **kwargs):
+        form = super().get_form(request, obj, change, **kwargs)
+        if request.method != "GET" or request.GET.get("quote_preview") != "1" or not self.can_prefill_quote(obj):
+            return form
+
+        class QuotePreviewForm(form):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.initial["proposal_deliverables"] = proposal_scope(obj.quote_snapshot)
+
+        return QuotePreviewForm
 
     def get_readonly_fields(self, request, obj=None):
         if obj and (obj.paid_at or obj.payment_status in {"paid", "refunded"}):

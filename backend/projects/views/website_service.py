@@ -3,18 +3,20 @@ import warnings
 
 from PIL import Image
 from pypdf import PdfReader
+from django.conf import settings
 from django.db import transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.viewsets import ModelViewSet
 
 from projects.models_website_service import WebsiteServiceMaterial, WebsiteServiceProject, WebsiteServiceRequest
 from projects.services.website_service import ProposalChanged, create_checkout_session, proposal_fingerprint, queue_website_notification
+from projects.services.website_quote import catalog, snapshot
 
 TEMPLATES = {"contractor-showcase", "contractor-local", "contractor-premium", "restaurant-food", "restaurant-local", "restaurant-dining"}
 
@@ -54,6 +56,10 @@ class RequestSerializer(serializers.ModelSerializer):
 
 
 class ProjectSerializer(serializers.ModelSerializer):
+    quote_items = serializers.ListField(
+        child=serializers.CharField(max_length=40), max_length=8, required=False, write_only=True,
+    )
+    quote_snapshot = serializers.JSONField(read_only=True)
     materials = MaterialSerializer(many=True, read_only=True)
     requests = RequestSerializer(many=True, read_only=True)
     status_label = serializers.CharField(source="get_status_display", read_only=True)
@@ -64,6 +70,31 @@ class ProjectSerializer(serializers.ModelSerializer):
         model = WebsiteServiceProject
         fields = ["id", "business_name", "business_type", "template_id", "current_website", "description", "services", "contact_details", "design_notes", "status", "status_label", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at", "materials", "requests"]
         read_only_fields = ["id", "status", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at"]
+
+        fields += ["quote_items", "quote_snapshot"]
+
+    def validate(self, attrs):
+        if "quote_items" not in attrs:
+            if self.instance and self.instance.quote_snapshot and attrs.get("business_type", self.instance.business_type) != self.instance.business_type:
+                raise serializers.ValidationError({"quote_items": "Review your quote selections before changing business type."})
+            return attrs
+        if not settings.WEBSITE_QUOTE_CART_ENABLED:
+            raise serializers.ValidationError({"quote_items": "The sample quote cart is disabled."})
+        if self.instance and (self.instance.status != "brief" or self.instance.proposal_sent_at or self.instance.paid_at):
+            raise serializers.ValidationError({"quote_items": "Quote selections are locked after review begins."})
+        business_type = attrs.get("business_type", self.instance.business_type if self.instance else "contractor")
+        selected = attrs.pop("quote_items")
+        try:
+            existing = self.instance.quote_snapshot if self.instance else {}
+            existing_ids = {item["id"] for item in existing.get("items", [])}
+            if (existing and business_type == self.instance.business_type
+                    and len(selected) == len(existing_ids) and set(selected) == existing_ids):
+                attrs["quote_snapshot"] = existing
+            else:
+                attrs["quote_snapshot"] = snapshot(selected, business_type)
+        except ValueError as error:
+            raise serializers.ValidationError({"quote_items": str(error)}) from error
+        return attrs
 
     def get_proposal_fingerprint(self, obj):
         if obj.proposal_sent_at and obj.has_complete_proposal:
@@ -90,9 +121,19 @@ class WebsiteServiceProjectViewSet(ModelViewSet):
     serializer_class = ProjectSerializer
     http_method_names = ["get", "post", "patch", "head", "options"]
 
+    @action(detail=False, methods=["get"], permission_classes=[AllowAny])
+    def quote_catalog(self, request):
+        enabled = settings.WEBSITE_QUOTE_CART_ENABLED
+        return Response({"enabled": enabled, "items": catalog() if enabled else []})
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
     def get_queryset(self):
         # Even staff use their own customer workspace; staff administration is separate.
-        return WebsiteServiceProject.objects.filter(owner=self.request.user).prefetch_related("materials", "requests")
+        queryset = WebsiteServiceProject.objects.filter(owner=self.request.user).prefetch_related("materials", "requests")
+        return queryset.select_for_update() if self.action in {"update", "partial_update"} else queryset
 
     def perform_create(self, serializer):
         if WebsiteServiceProject.objects.filter(owner=self.request.user).count() >= 20:

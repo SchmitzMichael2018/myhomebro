@@ -32,6 +32,7 @@ class WebsiteServiceProject(models.Model):
     current_website = models.URLField(blank=True)
     description = models.TextField(max_length=8000, blank=True)
     services = models.TextField(max_length=8000, blank=True)
+    quote_snapshot = models.JSONField(default=dict, blank=True)
     contact_details = models.TextField(max_length=3000, blank=True)
     design_notes = models.TextField(max_length=8000, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="brief", db_index=True)
