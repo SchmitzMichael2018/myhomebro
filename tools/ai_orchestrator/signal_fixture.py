@@ -87,8 +87,8 @@ def claim(db, grant, signal, now, *, enabled=False):
         return False
     if db.in_transaction:
         raise ValueError('fixture requires its own transaction')
-    db.execute('BEGIN IMMEDIATE')
     try:
+        db.execute('BEGIN IMMEDIATE')
         row = db.execute('SELECT 1 FROM fixture_signal_claims WHERE run_id=? OR comment_id=?',
                          (grant.run_id, grant.comment_id)).fetchone()
         if row is None:
