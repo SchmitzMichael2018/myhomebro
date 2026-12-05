@@ -22,11 +22,15 @@ def open_store(path):
     options = ({"autocommit": sqlite3.LEGACY_TRANSACTION_CONTROL}
                if hasattr(sqlite3, "LEGACY_TRANSACTION_CONTROL") else {})
     db = sqlite3.connect(path, timeout=2, isolation_level=None, **options)
-    db.execute("PRAGMA synchronous=FULL")
-    db.execute("PRAGMA foreign_keys=ON")
-    db.execute("CREATE TABLE IF NOT EXISTS sim_jobs (id TEXT PRIMARY KEY, base TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL, result TEXT)")
-    db.execute("CREATE TABLE IF NOT EXISTS sim_deliveries (id TEXT PRIMARY KEY, body_hash TEXT NOT NULL, job_id TEXT NOT NULL REFERENCES sim_jobs(id))")
-    return db
+    try:
+        db.execute("PRAGMA synchronous=FULL")
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("CREATE TABLE IF NOT EXISTS sim_jobs (id TEXT PRIMARY KEY, base TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL, result TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS sim_deliveries (id TEXT PRIMARY KEY, body_hash TEXT NOT NULL, job_id TEXT NOT NULL REFERENCES sim_jobs(id))")
+        return db
+    except BaseException:
+        db.close()
+        raise
 
 
 def _unique_pairs(pairs):
@@ -49,8 +53,7 @@ def _owns_transaction_context(db):
             getattr(db, "autocommit", -1) == -1)
 
 
-def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
-    """Return a status/code pair. Success for an issue follows durable commit."""
+def _validate(raw, signature, event_type, delivery, secret, enabled=False):
     if enabled is not True or not isinstance(secret, bytes) or not secret:
         return 503, "disabled"
     if not isinstance(raw, bytes) or len(raw) > MAX_BODY:
@@ -62,7 +65,6 @@ def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
         return 401, "signature"
     if not isinstance(delivery, str) or not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", delivery):
         return 400, "delivery"
-    delivery = delivery.lower()
     try:
         event = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
                            parse_constant=_reject_constant)
@@ -79,13 +81,23 @@ def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
             return 403, "scope"
     except (ValueError, AttributeError, RecursionError):
         return 400, "payload"
+    return None
+
+
+def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
+    """Return a status/code pair. Success for an issue follows durable commit."""
+    terminal = _validate(raw, signature, event_type, delivery, secret, enabled)
+    if terminal is not None:
+        return terminal
+    return _admit_validated(db, raw, delivery.lower())
+
+
+def _admit_validated(db, raw, delivery):
     if not _owns_transaction_context(db):
         return 503, "transaction_context"
     body_hash = hashlib.sha256(raw).hexdigest()
-    began = False
     try:
         db.execute("BEGIN IMMEDIATE")
-        began = True
         prior = db.execute("SELECT body_hash,job_id FROM sim_deliveries WHERE id=?", (delivery,)).fetchone()
         job = db.execute("SELECT base,digest FROM sim_jobs WHERE id=?", (ASSIGNMENT,)).fetchone()
         if (prior and prior != (body_hash, ASSIGNMENT)) or (job and job != (BASE, DIGEST)) or (prior and not job):
@@ -102,9 +114,13 @@ def receive(db, raw, signature, event_type, delivery, secret, enabled=False):
         db.commit()
         return 200, "duplicate" if job else "queued"
     except sqlite3.Error:
-        if began and db.in_transaction:
+        if db.in_transaction:
             db.rollback()
         return 503, "retry"
+    except BaseException:
+        if db.in_transaction:
+            db.rollback()
+        raise
 
 
 def process(db):
@@ -137,11 +153,16 @@ def application(path, secret, enabled=False):
                 if len(raw) != length:
                     status, code = 400, "truncated"
                 else:
-                    try:
-                        with closing(open_store(path)) as db:
-                            status, code = receive(db, raw, env.get("HTTP_X_HUB_SIGNATURE_256"), env.get("HTTP_X_GITHUB_EVENT"), env.get("HTTP_X_GITHUB_DELIVERY"), secret, enabled)
-                    except sqlite3.Error:
-                        status, code = 503, "retry"
+                    delivery = env.get("HTTP_X_GITHUB_DELIVERY")
+                    terminal = _validate(raw, env.get("HTTP_X_HUB_SIGNATURE_256"), env.get("HTTP_X_GITHUB_EVENT"), delivery, secret, enabled)
+                    if terminal is not None:
+                        status, code = terminal
+                    else:
+                        try:
+                            with closing(open_store(path)) as db:
+                                status, code = _admit_validated(db, raw, delivery.lower())
+                        except sqlite3.Error:
+                            status, code = 503, "retry"
         body = json.dumps({"code": code}).encode()
         reasons = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 411: "Length Required", 413: "Payload Too Large", 415: "Unsupported Media Type", 503: "Service Unavailable"}
         start_response(f"{status} {reasons[status]}", [("Content-Type", "application/json"), ("Content-Length", str(len(body))), ("Cache-Control", "no-store")])

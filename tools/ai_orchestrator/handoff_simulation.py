@@ -24,7 +24,7 @@ def open_store(path):
     try:
         db.execute('CREATE TABLE IF NOT EXISTS sim_handoff (receiver_id TEXT PRIMARY KEY, review_id TEXT NOT NULL UNIQUE, base TEXT NOT NULL, digest TEXT NOT NULL, initial_revision TEXT NOT NULL)')
         return db
-    except Exception:
+    except BaseException:
         db.close()
         raise
 
@@ -34,8 +34,8 @@ def handoff(db):
     if (db.in_transaction or db.isolation_level is not None or
             getattr(db, 'autocommit', -1) != -1):
         raise ValueError('handoff requires its own transaction')
-    db.execute('BEGIN IMMEDIATE')
     try:
+        db.execute('BEGIN IMMEDIATE')
         jobs = db.execute('SELECT id,base,digest,state,result FROM sim_jobs').fetchall()
         if jobs != [(receiver.ASSIGNMENT, receiver.BASE, receiver.DIGEST, 'review', EXPECTED_RESULT)]:
             raise ValueError('receiver result not pinned and ready')
@@ -65,5 +65,6 @@ def handoff(db):
         db.commit()
         return result
     except BaseException:
-        db.rollback()
+        if db.in_transaction:
+            db.rollback()
         raise
