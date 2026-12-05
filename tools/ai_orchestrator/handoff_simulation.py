@@ -31,7 +31,8 @@ def open_store(path):
 
 def handoff(db):
     """Atomically initialize review and record its immutable mapping; replay reads state."""
-    if db.in_transaction or db.isolation_level is not None:
+    if (db.in_transaction or db.isolation_level is not None or
+            getattr(db, 'autocommit', -1) != -1):
         raise ValueError('handoff requires its own transaction')
     db.execute('BEGIN IMMEDIATE')
     try:
