@@ -72,6 +72,133 @@ class WebsiteServiceTests(TestCase):
             },
         }
 
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, POSTMARK_SERVER_TOKEN="")
+    def test_fictional_quote_flows_from_brief_to_staff_proposal(self):
+        anonymous = APIClient()
+        catalog = anonymous.get(self.base + "quote_catalog/")
+        self.assertTrue(catalog.data["enabled"])
+        self.assertEqual(anonymous.post(self.base, {"business_name": "Fictional Cedar Kitchen"}).status_code, 401)
+        record = self.create(
+            business_name="Fictional Cedar Kitchen", description="A fictional menu and website.",
+            contact_details="hello@example.test",
+            quote_items=["multi-page", "menu-entry", "action-tracking", "analytics", "static-menu", "ordering-link", "care", "custom-ordering"],
+            quote_snapshot={"one_time_cents": 1}, quoted_price_cents=1,
+        )
+        saved = record["quote_snapshot"]
+        self.assertEqual((saved["one_time_cents"], saved["monthly_cents"]), (115000, 4900))
+        self.assertTrue(saved["custom_quote"])
+        self.assertIsNone(record["quoted_price_cents"])
+        url = f'{self.base}{record["id"]}/'
+        with patch("projects.views.website_service.queue_website_notification") as notify:
+            self.assertEqual(self.client.post(url + "submit/").status_code, 200)
+            self.assertEqual(self.client.post(url + "submit/").status_code, 200)
+        self.assertEqual([call.args[1] for call in notify.call_args_list],
+                         ["project_submitted", "submission_confirmed"])
+        self.assertEqual(self.client.patch(url, {"quote_items": []}, format="json").status_code, 400)
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_authenticate(self.owner)
+        project = WebsiteServiceProject.objects.get(pk=record["id"])
+        request = RequestFactory().get("/admin/", {"quote_preview": "1"})
+        request.user = get_user_model().objects.create_superuser(
+            email="fictional-staff@example.test", password="test-only-password",
+        )
+        model_admin = WebsiteServiceProjectAdmin(WebsiteServiceProject, AdminSite())
+        form = model_admin.get_form(request, project, change=True)(instance=project)
+        scope = form.initial["proposal_deliverables"]
+        self.assertIn("Menu data entry", scope)
+        self.assertIn("Requested custom work: A fictional menu and website.", scope)
+        self.assertNotIn("$", scope)
+        self.assertNotIn("estimate", scope.lower())
+        self.assertIsNone(form.initial["quoted_price_cents"])
+        project.refresh_from_db()
+        self.assertFalse(project.proposal_deliverables)
+        self.revise_in_admin(project, proposal_deliverables=scope, quoted_price_cents=110000,
+                             service_terms="Fictional scope.", refund_terms="Fictional terms.")
+        visible = self.client.get(url).data
+        self.assertEqual(visible["quoted_price_cents"], 110000)
+        self.assertEqual(visible["quote_snapshot"], saved)
+
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True)
+    def test_duplicate_or_incompatible_items_are_rejected(self):
+        for items in (["multi-page", "multi-page"], ["one-page", "multi-page"], ["unknown"]):
+            with self.subTest(items=items):
+                response = self.client.post(self.base, {
+                    "business_name": "Fictional Cedar Kitchen", "business_type": "restaurant", "quote_items": items,
+                }, format="json")
+                self.assertEqual(response.status_code, 400)
+
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, DEPLOYMENT_ENVIRONMENT="production")
+    def test_menu_editor_is_unavailable_for_new_quotes_and_existing_snapshot_is_preserved(self):
+        items = APIClient().get(self.base + "quote_catalog/").data["items"]
+        offered = {item["id"]: item for item in items}
+        self.assertNotIn("menu-editor", offered)
+        self.assertNotIn("self-service", offered["multi-page"]["scope"].lower())
+        self.assertEqual(offered["static-menu"]["one_time_cents"], 12500)
+        self.assertEqual(offered["menu-entry"]["one_time_cents"], 12000)
+
+        record = self.create(quote_items=["static-menu", "menu-entry"])
+        self.assertEqual(record["quote_snapshot"]["one_time_cents"], 24500)
+        url = f'{self.base}{record["id"]}/'
+        payload = {"business_name": "Fictional Cedar Kitchen", "business_type": "restaurant",
+                   "quote_items": ["menu-editor"]}
+        self.assertEqual(self.client.post(self.base, payload, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"quote_items": ["menu-editor"]}, format="json").status_code, 400)
+        self.assertEqual(self.client.get(url).data["quote_snapshot"], record["quote_snapshot"])
+
+        legacy = {
+            "catalog_version": "sample-v1",
+            "items": [{"id": "menu-editor", "name": "Standalone restaurant menu setup",
+                       "scope": "Customer menu editing.", "one_time_cents": 25000, "monthly_cents": 0}],
+            "one_time_cents": 25000, "monthly_cents": 0, "custom_quote": False,
+        }
+        WebsiteServiceProject.objects.filter(pk=record["id"]).update(quote_snapshot=legacy)
+        response = self.client.patch(url, {"description": "Updated fictional brief."}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["quote_snapshot"], legacy)
+
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True)
+    def test_standalone_from_quote_and_optional_subscription(self):
+        record = self.create(quote_path="improve", current_website="https://example.test/",
+                             quote_items=["hosted-checkout", "custom-ordering"])
+        quote = record["quote_snapshot"]
+        self.assertEqual((quote["path"], quote["one_time_cents"], quote["monthly_cents"]), ("improve", 25000, 0))
+        self.assertTrue(quote["starting_price"])
+        from projects.services.website_quote import quote_estimate
+        custom = self.create(quote_items=["custom-ordering"])["quote_snapshot"]
+        self.assertEqual(quote_estimate(custom), "Custom scope requires a separate quote.")
+        self.assertTrue(quote["custom_quote"])
+        self.assertIsNone(next(item for item in quote["items"] if item["id"] == "custom-ordering")["one_time_cents"])
+        for configured, expected in [(False, 17500), (True, 8000)]:
+            tracking = self.create(existing_analytics=configured, quote_items=["action-tracking", "care"])
+            self.assertEqual((tracking["quote_snapshot"]["one_time_cents"], tracking["quote_snapshot"]["monthly_cents"]),
+                             (expected, 4900))
+
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, DEPLOYMENT_ENVIRONMENT="staging")
+    def test_staging_menu_editor_is_a_standalone_existing_restaurant_service(self):
+        items = APIClient().get(self.base + "quote_catalog/").data["items"]
+        editor = next(item for item in items if item["id"] == "menu-editor")
+        self.assertEqual(editor["one_time_cents"], 25000)
+        self.assertTrue(editor["existing_only"])
+        self.assertFalse(editor["included_with_standard"])
+
+        self.assertEqual(self.create(quote_items=["multi-page"])["quote_snapshot"]["one_time_cents"], 95000)
+        record = self.create(quote_path="improve", current_website="https://example.test",
+                             quote_items=["menu-editor"])
+        self.assertEqual(record["quote_snapshot"]["one_time_cents"], 25000)
+        for business, path in [("restaurant", "build"), ("contractor", "improve")]:
+            response = self.client.post(self.base, {
+                "business_name": "Fictional Website", "business_type": business,
+                "quote_path": path, "quote_items": ["menu-editor"],
+            }, format="json")
+            self.assertEqual(response.status_code, 400)
+
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=False)
+    def test_catalog_and_selection_are_disabled_by_default(self):
+        self.assertEqual(APIClient().get(self.base + "quote_catalog/").data, {"enabled": False, "items": []})
+        response = self.client.post(self.base, {"business_name": "Fictional", "quote_items": ["one-page"]}, format="json")
+        self.assertEqual(response.status_code, 400)
+
     def revise_in_admin(self, project, **proposal):
         model_admin = WebsiteServiceProjectAdmin(WebsiteServiceProject, AdminSite())
         for field, value in proposal.items():
