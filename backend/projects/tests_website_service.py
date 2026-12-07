@@ -114,15 +114,42 @@ class WebsiteServiceTests(TestCase):
         self.assertEqual(visible["quote_snapshot"], saved)
 
     @override_settings(WEBSITE_QUOTE_CART_ENABLED=True)
-    def test_duplicate_or_included_items_are_rejected(self):
-        for items in (["menu-editor", "menu-editor"], ["multi-page", "menu-editor"],
-                      ["one-page", "multi-page"], ["menu-entry"], ["unknown"]):
+    def test_duplicate_or_incompatible_items_are_rejected(self):
+        for items in (["multi-page", "multi-page"], ["one-page", "multi-page"], ["unknown"]):
             with self.subTest(items=items):
                 response = self.client.post(self.base, {
                     "business_name": "Fictional Cedar Kitchen", "business_type": "restaurant", "quote_items": items,
                 }, format="json")
                 self.assertEqual(response.status_code, 400)
-        self.assertEqual(self.create(quote_items=["menu-editor"])["quote_snapshot"]["one_time_cents"], 25000)
+
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True)
+    def test_menu_editor_is_unavailable_for_new_quotes_and_existing_snapshot_is_preserved(self):
+        items = APIClient().get(self.base + "quote_catalog/").data["items"]
+        offered = {item["id"]: item for item in items}
+        self.assertNotIn("menu-editor", offered)
+        self.assertNotIn("self-service", offered["multi-page"]["scope"].lower())
+        self.assertEqual(offered["static-menu"]["one_time_cents"], 12500)
+        self.assertEqual(offered["menu-entry"]["one_time_cents"], 12000)
+
+        record = self.create(quote_items=["static-menu", "menu-entry"])
+        self.assertEqual(record["quote_snapshot"]["one_time_cents"], 24500)
+        url = f'{self.base}{record["id"]}/'
+        payload = {"business_name": "Fictional Cedar Kitchen", "business_type": "restaurant",
+                   "quote_items": ["menu-editor"]}
+        self.assertEqual(self.client.post(self.base, payload, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"quote_items": ["menu-editor"]}, format="json").status_code, 400)
+        self.assertEqual(self.client.get(url).data["quote_snapshot"], record["quote_snapshot"])
+
+        legacy = {
+            "catalog_version": "sample-v1",
+            "items": [{"id": "menu-editor", "name": "Standalone restaurant menu setup",
+                       "scope": "Customer menu editing.", "one_time_cents": 25000, "monthly_cents": 0}],
+            "one_time_cents": 25000, "monthly_cents": 0, "custom_quote": False,
+        }
+        WebsiteServiceProject.objects.filter(pk=record["id"]).update(quote_snapshot=legacy)
+        response = self.client.patch(url, {"description": "Updated fictional brief."}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["quote_snapshot"], legacy)
 
     @override_settings(WEBSITE_QUOTE_CART_ENABLED=False)
     def test_catalog_and_selection_are_disabled_by_default(self):

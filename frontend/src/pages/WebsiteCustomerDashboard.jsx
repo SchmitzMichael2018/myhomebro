@@ -32,12 +32,13 @@ function failure(error) {
 export default function WebsiteCustomerDashboard() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [catalog, setCatalog] = useState([]);
+  const [quoteCatalog, setQuoteCatalog] = useState(null);
+  const catalog = quoteCatalog ?? [];
   useEffect(() => {
     let active = true;
     api.get(`${endpoint}quote_catalog/`).then(({ data }) => {
-      if (active && data.enabled) setCatalog(data.items);
-    }).catch(() => {});
+      if (active) setQuoteCatalog(data.enabled ? data.items : []);
+    }).catch(() => { if (active) setQuoteCatalog([]); });
     return () => { active = false; };
   }, []);
   const params = new URLSearchParams(location.search);
@@ -51,13 +52,15 @@ export default function WebsiteCustomerDashboard() {
     h('div', { className: 'wcd-login-note' }, h(Link, { to: '/webdesign' }, '← Web design'), h('strong', null, 'Your website dashboard'), h('span', null, 'Use your existing MyHomeBro account. New here? ', h(Link, { to: `/register?role=customer&next=${encodeURIComponent(location.pathname + location.search)}` }, 'Create an account'))),
     catalog.length > 0 && h(WebsiteQuoteCart, { items: catalog, selected, onChange: updateGuestCart }),
     h(LoginForm, { redirectTo: location.pathname + location.search }));
-  return h(Workspace, { key: location.search, catalog });
+  if (params.has('quote') && quoteCatalog === null) {
+    return h('div', { role: 'status' }, 'Loading workspace…');
+  }
+  return h(Workspace, { key: location.search, catalog, initialQuote: selected });
 }
 
-function Workspace({ catalog }) {
+function Workspace({ catalog, initialQuote }) {
   const { search } = useLocation();
   const initialTemplate = findWebsiteTemplate(new URLSearchParams(search).get('template'));
-  const initialQuote = new URLSearchParams(search).getAll('quote');
   const [projects, setProjects] = useState([]);
   const [project, setProject] = useState(null);
   const [brief, setBrief] = useState(() => emptyBrief(initialTemplate));

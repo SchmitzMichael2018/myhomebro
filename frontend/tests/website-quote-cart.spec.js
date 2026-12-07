@@ -8,7 +8,7 @@ for (const priorProject of [false, true]) {
       {
         id: 'multi-page',
         name: 'Multi-page website',
-        scope: 'Includes editing',
+        scope: 'Up to four pages',
         one_time_cents: 95000,
         monthly_cents: 0,
       },
@@ -108,3 +108,22 @@ for (const priorProject of [false, true]) {
     ).toBeVisible();
   });
 }
+
+test('retired menu quote link opens the existing draft without selecting the editor', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('access_token', 'offline-test-only'));
+  await page.route('**/website-service-projects/quote_catalog/', route => route.fulfill({
+    json: { enabled: true, items: [{
+      id: 'static-menu', name: 'Static restaurant menu', scope: 'A static menu page.',
+      one_time_cents: 12500, monthly_cents: 0,
+    }] },
+  }));
+  await page.route('**/website-service-projects/', route => route.fulfill({
+    json: [{ id: 17, business_name: 'Fictional Prior Bakery', status: 'brief',
+      status_label: 'Preparing your brief' }],
+  }));
+
+  await page.goto('/webdesign/dashboard?quote=menu-editor');
+  await expect(page.getByLabel('Business name', { exact: true })).toHaveValue('Fictional Prior Bakery');
+  await expect(page.getByRole('checkbox', { name: /Static restaurant menu/ })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /menu setup|self-service/i })).toHaveCount(0);
+});
