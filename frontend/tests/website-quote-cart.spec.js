@@ -127,3 +127,78 @@ test('retired menu quote link opens the existing draft without selecting the edi
   await expect(page.getByRole('checkbox', { name: /Static restaurant menu/ })).not.toBeChecked();
   await expect(page.getByRole('checkbox', { name: /menu setup|self-service/i })).toHaveCount(0);
 });
+
+for (const includeCare of [false, true]) {
+  test(`mobile restaurant quote keeps its price through sign-in (Care: ${includeCare})`, async ({ page }) => {
+    const catalog = [
+      { id: 'multi-page', name: 'Standard', package: true, one_time_cents: 95000 },
+      { id: 'menu-entry', name: 'Menu data entry', restaurant: true, one_time_cents: 12000 },
+      { id: 'action-tracking', name: 'Lead & Action Tracking', one_time_cents: 17500, upgrade_cents: 8000 },
+      { id: 'care', name: 'Website Care', one_time_cents: 0, monthly_cents: 4900 },
+    ];
+    const selected = ['multi-page', 'menu-entry', 'action-tracking', ...(includeCare ? ['care'] : [])];
+    const prior = { id: 17, business_name: 'Existing draft', status: 'brief' };
+    const subtotal = page.getByText(/Estimated one-time subtotal/);
+    const businessType = page.getByLabel('Business type', { exact: true });
+    const menuEntry = page.getByRole('checkbox', { name: /Menu data entry/ });
+    const monthly = includeCare ? '$49.00/month' : '$0.00/month';
+    let finishLoading;
+    const projectsLoaded = new Promise(resolve => { finishLoading = resolve; });
+    let created = 0;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route('**/website-service-projects/quote_catalog/', route =>
+      route.fulfill({ json: { enabled: true, items: catalog } }));
+    await page.route('**/auth/login/', route => route.fulfill({ json: { access: 'offline-test-only' } }));
+    await page.route('**/website-service-projects/', async route => {
+      if (route.request().method() === 'GET') {
+        await projectsLoaded;
+        return route.fulfill({ json: [prior] });
+      }
+      expect(route.request().method()).toBe('POST');
+      const input = route.request().postDataJSON();
+      expect(input).toMatchObject({ business_type: 'restaurant', quote_items: selected });
+      created += 1;
+      return route.fulfill({ status: 201, json: {
+        ...input, id: 61, status: 'brief',
+        quote_snapshot: { selected_ids: selected, one_time_cents: 115000, monthly_cents: includeCare ? 4900 : 0 },
+      } });
+    });
+
+    await page.goto('/webdesign/dashboard?quote-path=build');
+    if (includeCare) await businessType.selectOption('restaurant');
+    await page.getByRole('checkbox', { name: /^Standard/ }).click();
+    await menuEntry.click();
+    await page.getByRole('checkbox', { name: /^Lead & Action Tracking/ }).click();
+    if (includeCare) await page.getByRole('checkbox', { name: /^Website Care/ }).click();
+    await expect(businessType).toHaveValue('restaurant');
+    await expect(subtotal).toContainText('$1,150.00');
+    await expect(subtotal).toContainText(monthly);
+    await page.getByTestId('login-email-input').fill('customer@example.test');
+    await page.getByTestId('login-password-input').fill('Fictional-login!');
+    await page.getByTestId('login-submit-button').click();
+
+    try {
+      await expect(page.getByText('Loading your website projects…')).toBeVisible();
+      await expect(subtotal).toHaveCount(0);
+    } finally {
+      finishLoading();
+    }
+    await expect(subtotal).toContainText('$1,150.00');
+    await expect(subtotal).toContainText(monthly);
+    await expect(businessType).toHaveValue('restaurant');
+    await expect(menuEntry).toBeChecked();
+    await expect(page.getByRole('button', { name: /Existing draft/ })).toBeVisible();
+    const name = page.getByLabel('Business name', { exact: true });
+    await expect(name).toBeEmpty();
+    await name.fill('Fictional Cedar Kitchen');
+    await page.getByTestId('website-save-brief').click();
+    await expect(page.getByRole('button', { name: 'Request a quote' })).toBeVisible();
+    expect(created).toBe(1);
+
+    await businessType.selectOption('contractor');
+    await expect(page.getByRole('status')).toContainText('Removed Menu data entry for this business type.');
+    await expect(menuEntry).toHaveCount(0);
+    await expect(subtotal).toContainText('$1,030.00');
+    await expect(subtotal).toContainText(monthly);
+  });
+}

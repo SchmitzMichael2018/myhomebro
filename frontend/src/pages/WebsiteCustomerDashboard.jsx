@@ -9,6 +9,16 @@ import WebsiteQuoteCart from '../components/WebsiteQuoteCart.jsx';
 
 const h = React.createElement;
 const emptyBrief = template => ({ business_name: '', business_type: template?.type === 'Restaurant' ? 'restaurant' : 'contractor', template_id: template?.id || '', current_website: '', description: '', services: '', contact_details: '', design_notes: '' });
+const businessTypes = [['contractor', 'Contractor'], ['restaurant', 'Restaurant'], ['other', 'Other business']];
+const businessTypeOptions = () => businessTypes.map(([value, title]) => h('option', { key: value, value }, title));
+const eligibleQuoteItems = (ids, catalog, path, businessType) => [...new Set(ids)].filter(id =>
+  catalog.some(item => item.id === id
+    && (!item.restaurant || !businessType || businessType === 'restaurant')
+    && (!item.existing_only || path === 'improve')));
+const removedItemsNotice = (previous, retained, catalog) => {
+  const removed = catalog.filter(item => previous.includes(item.id) && !retained.includes(item.id));
+  return removed.length ? `Removed ${removed.map(item => item.name).join(', ')} for this business type. The estimate has been updated.` : '';
+};
 const steps = ['brief', 'review', 'building', 'preview', 'launched', 'maintenance'];
 const labels = ['Your request', 'Review', 'Build', 'Preview', 'Launch', 'After launch'];
 const stageGuidance = {
@@ -34,6 +44,7 @@ export default function WebsiteCustomerDashboard() {
   const navigate = useNavigate();
   const [quoteCatalog, setQuoteCatalog] = useState(null);
   const catalog = quoteCatalog ?? [];
+  const [guestQuoteNotice, setGuestQuoteNotice] = useState('');
   useEffect(() => {
     let active = true;
     api.get(`${endpoint}quote_catalog/`).then(({ data }) => {
@@ -44,8 +55,14 @@ export default function WebsiteCustomerDashboard() {
   const params = new URLSearchParams(location.search);
   const requestedIds = params.getAll('quote');
   const path = params.get('quote-path');
-  const selected = [...new Set(requestedIds)].filter(id => catalog.some(item => item.id === id
-    && (!item.existing_only || path === 'improve')));
+  const typeParam = params.get('business-type');
+  const template = findWebsiteTemplate(params.get('template'));
+  const eligibleIds = eligibleQuoteItems(requestedIds, catalog, path);
+  const inferredRestaurant = template?.type === 'Restaurant'
+    || catalog.some(item => item.restaurant && eligibleIds.includes(item.id));
+  const businessType = businessTypes.some(([type]) => type === typeParam)
+    ? typeParam : inferredRestaurant ? 'restaurant' : '';
+  const selected = eligibleQuoteItems(eligibleIds, catalog, path, businessType);
   const explicitProject = params.get('project');
   const newQuote = catalog.length > 0 && !explicitProject
     && (selected.length > 0 || (!requestedIds.length && ['build', 'improve'].includes(path)));
@@ -58,6 +75,13 @@ export default function WebsiteCustomerDashboard() {
     }
     navigate({ search: params.toString() }, { replace: true });
   };
+  const updateGuestBusinessType = event => {
+    const type = event.target.value;
+    const retained = eligibleQuoteItems(selected, catalog, path, type);
+    params.set('business-type', type);
+    setGuestQuoteNotice(removedItemsNotice(selected, retained, catalog));
+    updateGuestCart(retained);
+  };
   const updateGuestCart = ids => {
     params.delete('quote');
     if (!params.has('quote-path')) params.set('quote-path', 'build');
@@ -66,24 +90,30 @@ export default function WebsiteCustomerDashboard() {
   };
   if (!getAccessToken()) return h('div', { className: 'wcd-login' },
     h('div', { className: 'wcd-login-note' }, h(Link, { to: '/webdesign' }, '← Web design'), h('strong', null, 'Your website dashboard'), h('span', null, 'Use your existing MyHomeBro account. New here? ', h(Link, { to: `/register?role=customer&next=${encodeURIComponent(location.pathname + location.search)}` }, 'Create an account'))),
-    catalog.length > 0 && h(WebsiteQuoteCart, { items: catalog, selected, onChange: updateGuestCart, path: path === 'improve' ? 'improve' : 'build',
-      onPathChange: value => updateQuoteParam('quote-path', value), existingAnalytics: params.get('analytics') === 'yes',
-      onAnalyticsChange: value => updateQuoteParam('analytics', value ? 'yes' : 'no') }),
+    catalog.length > 0 && h(React.Fragment, null,
+      h('label', null, 'Business type', h('select', { value: businessType, onChange: updateGuestBusinessType },
+        h('option', { value: '', disabled: true }, 'Select a business type'), ...businessTypeOptions())),
+      guestQuoteNotice && h('p', { role: 'status' }, guestQuoteNotice),
+      h(WebsiteQuoteCart, { items: catalog, selected, businessType, onChange: updateGuestCart,
+        path: path === 'improve' ? 'improve' : 'build',
+        onPathChange: value => updateQuoteParam('quote-path', value), existingAnalytics: params.get('analytics') === 'yes',
+        onAnalyticsChange: value => updateQuoteParam('analytics', value ? 'yes' : 'no') })),
     h(LoginForm, { redirectTo: location.pathname + location.search }));
   if ((params.has('quote') || params.has('quote-path')) && quoteCatalog === null) {
     return h('div', { role: 'status' }, 'Loading workspace…');
   }
   return h(Workspace, { key: location.search, catalog, initialQuote: newQuote ? selected : [], newQuote,
     initialPath: newQuote && path === 'improve' ? 'improve' : 'build',
-    initialAnalytics: newQuote && params.get('analytics') === 'yes', explicitProject });
+    initialAnalytics: newQuote && params.get('analytics') === 'yes',
+    initialBusinessType: newQuote ? businessType : '', explicitProject });
 }
 
-function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalytics, explicitProject }) {
+function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalytics, initialBusinessType, explicitProject }) {
   const { search } = useLocation();
   const initialTemplate = findWebsiteTemplate(new URLSearchParams(search).get('template'));
   const [projects, setProjects] = useState([]);
   const [project, setProject] = useState(null);
-  const [brief, setBrief] = useState(() => emptyBrief(initialTemplate));
+  const [brief, setBrief] = useState(() => ({ ...emptyBrief(initialTemplate), ...(initialBusinessType && { business_type: initialBusinessType }) }));
   const [quoteItems, setQuoteItems] = useState(initialQuote);
   const [quotePath, setQuotePath] = useState(initialPath);
   const [existingAnalytics, setExistingAnalytics] = useState(initialAnalytics);
@@ -132,6 +162,16 @@ function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalyt
     try { await action(); } catch (err) { setError(failure(err)); } finally { setBusy(false); }
   }
   const change = event => { setBrief(current => ({ ...current, [event.target.name]: event.target.value })); setDirty(true); setNotice(''); };
+  const changeBusinessType = event => {
+    const retained = eligibleQuoteItems(quoteItems, catalog, quotePath, event.target.value);
+    const removed = removedItemsNotice(quoteItems, retained, catalog);
+    change(event);
+    if (quoteEditable && removed) {
+      setQuoteItems(retained);
+      setQuoteDirty(true);
+      setNotice(removed);
+    }
+  };
   const field = (label, name, options = {}) => h('label', { className: options.wide ? 'wcd-wide' : '', key: name }, h('span', null, label),
     h(options.rows ? 'textarea' : 'input', { name, value: brief[name], onChange: change, maxLength: 8000, ...options, wide: undefined }));
   const currentStep = Math.max(0, steps.indexOf(project?.status || 'brief'));
@@ -200,12 +240,12 @@ function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalyt
             h('section', { className: 'wcd-card', id: 'wcd-brief' }, h('div', { className: 'wcd-card-heading' }, h('div', null, h('p', { className: 'wcd-eyebrow' }, '01 / THE FOUNDATION'), h('h2', null, 'Your website request')), h('span', { className: 'wcd-muted' }, dirty ? 'Unsaved changes' : project ? 'Saved' : 'Not saved yet')),
               h('form', { onSubmit: event => { event.preventDefault(); run(async () => {
                 const saveQuote = quoteEditable && (!project || quoteDirty || brief.business_type !== project.business_type);
-                const payload = saveQuote ? { ...brief, quote_items: quoteItems.filter(id => catalog.some(item => item.id === id && (!item.restaurant || brief.business_type === 'restaurant') && (!item.existing_only || quotePath === 'improve'))), quote_path: quotePath, existing_analytics: existingAnalytics } : brief;
+                const payload = saveQuote ? { ...brief, quote_items: eligibleQuoteItems(quoteItems, catalog, quotePath, brief.business_type), quote_path: quotePath, existing_analytics: existingAnalytics } : brief;
                 const { data } = project ? await api.patch(`${endpoint}${project.id}/`, payload) : await api.post(endpoint, payload);
                 receive(data); setDirty(false); setQuoteDirty(false); setNotice('Your website request was saved.');
               }); } }, h('fieldset', { disabled: busy, className: 'wcd-fields' },
                 field('Business name', 'business_name', { required: true, maxLength: 180 }),
-                h('label', null, h('span', null, 'Business type'), h('select', { name: 'business_type', value: brief.business_type, onChange: change, disabled: menuDirty }, ...[['contractor', 'Contractor'], ['restaurant', 'Restaurant'], ['other', 'Other business']].map(([value, title]) => h('option', { key: value, value }, title)))),
+                h('label', null, h('span', null, 'Business type'), h('select', { name: 'business_type', value: brief.business_type, onChange: changeBusinessType, disabled: menuDirty }, ...businessTypeOptions())),
                 h('label', { className: 'wcd-wide' }, h('span', null, 'Starting design'), h('small', { id: 'wcd-design-help' }, 'Demos show sample businesses. We’ll tailor the design to your brand, content, and agreed features.'), h('select', { name: 'template_id', 'aria-describedby': 'wcd-design-help', value: brief.template_id, onChange: change }, h('option', { value: '' }, 'Help me choose'), ...WEBSITE_TEMPLATES.map(row => h('option', { key: row.id, value: row.id }, `${row.type} — ${row.name}`)))),
                 field('Current website (optional)', 'current_website', { type: 'url', placeholder: 'https://', wide: true, maxLength: 200 }),
                 field('What do you want your website to do?', 'description', { rows: 4, wide: true, placeholder: 'New website or updates? Tell us your goals, preferred pages, and what customers should be able to do.' }),
