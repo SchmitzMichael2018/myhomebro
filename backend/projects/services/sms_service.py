@@ -152,6 +152,9 @@ def _log_sms_activity(
     navigation_target: str = "",
     dedupe_key: str = "",
 ):
+    if (metadata or {}).get("category") == "website_request_staff":
+        return  # The website service records a recipient-free audit event.
+
     from projects.services.activity_feed import create_activity_event
 
     create_activity_event(
