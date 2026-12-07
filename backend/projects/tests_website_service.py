@@ -164,6 +164,9 @@ class WebsiteServiceTests(TestCase):
         quote = record["quote_snapshot"]
         self.assertEqual((quote["path"], quote["one_time_cents"], quote["monthly_cents"]), ("improve", 25000, 0))
         self.assertTrue(quote["starting_price"])
+        from projects.services.website_quote import quote_estimate
+        custom = self.create(quote_items=["custom-ordering"])["quote_snapshot"]
+        self.assertEqual(quote_estimate(custom), "Custom scope requires a separate quote.")
         self.assertTrue(quote["custom_quote"])
         self.assertIsNone(next(item for item in quote["items"] if item["id"] == "custom-ordering")["one_time_cents"])
         for configured, expected in [(False, 17500), (True, 8000)]:

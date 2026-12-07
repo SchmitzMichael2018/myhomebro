@@ -77,7 +77,11 @@ def proposal_scope(quote, description=""):
     lines = []
     if quote.get("path") in PATHS:
         lines.append(PATHS[quote["path"]])
-    lines.extend(f'{item["name"]}: {item["scope"]}' for item in quote["items"])
+    selected = quote.get("selected_ids")
+    lines.extend(
+        f'{item["name"]}: {item["scope"]}' for item in quote["items"]
+        if selected is None or item["id"] in selected
+    )
     if quote.get("custom_quote") and description.strip():
         lines.append(f"Requested custom work: {description.strip()}")
     return "\n".join(lines)
@@ -87,7 +91,11 @@ def quote_estimate(quote):
     one_time = quote["one_time_cents"] / 100
     monthly = quote["monthly_cents"] / 100
     prefix = "From " if quote.get("starting_price") else ""
-    lines = [f"Estimated priced scope: {prefix}${one_time:,.2f} one-time and ${monthly:,.2f}/month."]
+    lines = []
+    if one_time:
+        lines.append(f"Estimated one-time scope: {prefix}${one_time:,.2f}.")
+    if monthly:
+        lines.append(f"Optional recurring services: ${monthly:,.2f}/month.")
     if quote.get("custom_quote"):
         lines.append("Custom scope requires a separate quote.")
     return " ".join(lines)
