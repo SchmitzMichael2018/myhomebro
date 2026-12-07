@@ -114,7 +114,42 @@ class OwnerMenuPublishView(OwnerMenuView):
                 project.menu_published_revision = project.menu_revision
                 project.menu_published_at = timezone.now()
                 project.save(update_fields=["menu_published", "menu_published_revision", "menu_published_at", "updated_at"])
-                WebsiteMenuEvent.objects.create(project=project, actor=request.user, action="published", revision=project.menu_revision)
+                WebsiteMenuEvent.objects.create(project=project, actor=request.user, action="published", revision=project.menu_revision, snapshot=project.menu_published)
+            return Response(menu_state(project))
+
+
+class MenuRestoreSerializer(serializers.Serializer):
+    revision = serializers.IntegerField(min_value=0)
+    version_id = serializers.IntegerField(min_value=1)
+
+
+class OwnerMenuHistoryView(OwnerMenuView):
+    http_method_names = ["get", "post", "head", "options"]
+
+    def versions(self, project):
+        return project.menu_events.filter(action="published", snapshot__isnull=False)
+
+    def get(self, request, pk):
+        project = self.project(request, pk)
+        versions = self.versions(project).order_by("-pk").values("id", "revision", "created_at")[:20]
+        return Response(list(versions))
+
+    def post(self, request, pk):
+        serializer = MenuRestoreSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            project = self.project(request, pk, lock=True)
+            if serializer.validated_data["revision"] != project.menu_revision:
+                return Response({"detail": "Reload the current menu before restoring a version."}, status=409)
+            version = get_object_or_404(self.versions(project), pk=serializer.validated_data["version_id"])
+            if project.menu_draft != version.snapshot:
+                project.menu_draft = version.snapshot
+                project.menu_revision += 1
+                project.save(update_fields=["menu_draft", "menu_revision", "updated_at"])
+                WebsiteMenuEvent.objects.create(
+                    project=project, actor=request.user, action="restored",
+                    revision=project.menu_revision, restored_from=version,
+                )
             return Response(menu_state(project))
 
 

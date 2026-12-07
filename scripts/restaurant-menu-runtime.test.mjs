@@ -14,10 +14,11 @@ const publicId = '12345678-1234-1234-1234-123456789abc';
 const feed = `https://www.myhomebro.com/api/projects/public/restaurant-menus/${publicId}/`;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function run({ id = 'restaurant-food', connected, data, ok = true, page = 'menu' } = {}) {
+function run({ id = 'restaurant-food', connected, staging = false, data, ok = true, page = 'menu' } = {}) {
   const scope = { window: {} };
   vm.runInNewContext(fs.readFileSync(path.join(folder, 'configs', id + '.js'), 'utf8'), scope);
   if (connected !== undefined) scope.window.websiteConfig.menuFeedUrl = connected;
+  if (staging) scope.window.websiteConfig.stagingMenuPreview = true;
   const handlers = {};
   const elements = {
     site: { innerHTML: '' }, main: { focus() {} }, 'menu-results': { innerHTML: '' },
@@ -103,4 +104,41 @@ test('restaurant export explicitly connects a validated menu feed and rejects un
       assert.notEqual(spawnSync(process.execPath, [script, ...args], { cwd }).status, 0);
     }
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+});
+
+test('staging preview requires an explicit opt-in and never falls back to production', async () => {
+  const stagingFeed = feed.replace('www.myhomebro.com', 'myhomebro.pythonanywhere.com');
+  const data = { currency: 'USD', items: [] };
+  const cases = [
+    { connected: stagingFeed, staging: true, expected: 1 },
+    { connected: stagingFeed, expected: 0 },
+    { connected: feed, staging: true, expected: 0 },
+  ];
+  for (const { expected, ...options } of cases) {
+    const result = run({ ...options, data });
+    await tick();
+    assert.equal(result.calls.length, expected);
+    if (expected) {
+      assert.equal(result.calls[0].url, stagingFeed);
+      assert.equal(result.calls[0].options.redirect, 'error');
+    }
+  }
+});
+
+test('exporter generates only an explicitly opted-in staging preview', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'mhb-staging-menu-'));
+  try {
+    const exporter = path.join(repo, 'scripts/create-customer-website.mjs');
+    const stagingFeed = feed.replace('www.myhomebro.com', 'myhomebro.pythonanywhere.com');
+    const exportSite = (url, ...options) => spawnSync(process.execPath,
+      [exporter, 'restaurant-food', 'staging-menu', '--menu-feed-url', url, ...options], { cwd });
+    assert.equal(exportSite(stagingFeed).status, 1);
+    assert.equal(exportSite(feed, '--staging-menu-preview').status, 1);
+    assert.equal(exportSite(stagingFeed, '--staging-menu-preview').status, 0);
+    const config = fs.readFileSync(path.join(cwd, 'customer-sites/staging-menu/site.config.js'), 'utf8');
+    assert.match(config, /stagingMenuPreview = true/);
+    assert.ok(config.includes(stagingFeed));
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
 });

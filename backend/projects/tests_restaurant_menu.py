@@ -176,3 +176,39 @@ class RestaurantMenuTests(TestCase):
         self.assertIsNone(self.project.menu_published)
         self.assertEqual(len(self.project.menu_draft), 1)
         self.assertNotEqual(self.project.menu_public_id, self.other_project.menu_public_id)
+
+    def test_restore_published_version_as_draft_before_republishing(self):
+        first = self.dish(name="Garden sandwich")
+        second = self.dish(name="Tomato soup")
+        self.assertEqual(self.save([first, second]).status_code, 200)
+        self.assertEqual(self.publish().status_code, 200)
+        history_url = self.url + "history/"
+        baseline = self.client.get(history_url).data[0]
+        self.assertEqual(baseline["revision"], 1)
+        self.assertNotIn("snapshot", baseline)
+        self.assertIn(self.public.get(history_url).status_code, [401, 403])
+
+        def visible():
+            return [item["name"] for item in self.public.get(self.feed).data["items"]]
+
+        self.assertEqual(visible(), ["Garden sandwich", "Tomato soup"])
+        self.assertEqual(self.save([dict(first, available=False), second]).status_code, 200)
+        self.assertEqual(visible(), ["Garden sandwich", "Tomato soup"])
+        self.assertEqual(self.publish().status_code, 200)
+        self.assertEqual(visible(), ["Tomato soup"])
+        payload = {"revision": 2, "version_id": baseline["id"]}
+        other = APIClient()
+        other.force_authenticate(self.other)
+        self.assertEqual(other.post(history_url, payload, format="json").status_code, 404)
+        other_url = f"/api/projects/website-service-projects/{self.other_project.pk}/menu/history/"
+        self.assertEqual(other.post(other_url, dict(payload, revision=0), format="json").status_code, 404)
+        self.assertEqual(self.client.post(history_url, dict(payload, revision=1), format="json").status_code, 409)
+        restored = self.client.post(history_url, payload, format="json")
+        self.assertEqual(restored.status_code, 200)
+        self.assertEqual((restored.data["revision"], restored.data["published_revision"]), (3, 2))
+        self.assertEqual(visible(), ["Tomato soup"])
+        self.assertEqual(self.publish().status_code, 200)
+        self.assertEqual(visible(), ["Garden sandwich", "Tomato soup"])
+        self.assertEqual(self.public.get(self.feed).data["revision"], 3)
+        receipt = WebsiteMenuEvent.objects.get(project=self.project, action="restored")
+        self.assertEqual(receipt.restored_from_id, baseline["id"])

@@ -23,6 +23,7 @@ function MenuPhoto({ projectId, photoId, name }) {
 export default function RestaurantMenuEditor({ projectId, onDirtyChange }) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState(null);
+  const [versions, setVersions] = useState([]);
   const [items, setItems] = useState([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,6 +52,17 @@ export default function RestaurantMenuEditor({ projectId, onDirtyChange }) {
       const body = new FormData(); body.append('file', file);
       const { data } = await api.post(endpoint + 'photos/', body, { headers: { 'Content-Type': 'multipart/form-data' } });
       update(id, { photo_id: data.id }); setNotice('Photo uploaded privately. Save and publish to show it on your menu.');
+    });
+  }
+  function loadHistory() {
+    return run(async () => { const { data } = await api.get(endpoint + 'history/'); setVersions(data); });
+  }
+  function restore(version) {
+    if (!window.confirm('Replace your saved draft with this version? Your website will change when you publish.')) return;
+    return run(async () => {
+      const { data } = await api.post(endpoint + 'history/', { revision: state.revision, version_id: version.id });
+      receive(data);
+      setNotice('Menu version restored to your draft. Publish it to update your website.');
     });
   }
   const current = state?.is_published && state.published_revision === state.revision;
@@ -88,5 +100,13 @@ export default function RestaurantMenuEditor({ projectId, onDirtyChange }) {
           h('div', { className: 'wcd-actions' }, h('button', { type: 'button', className: 'wcd-primary', disabled: busy || dirty || current || (!items.length && !state.is_published), 'data-testid': 'publish-menu', onClick: () => { if (window.confirm(items.length ? 'Publish this menu? Dish details, prices, and selected photos will be publicly visible on your connected website.' : 'Publish an empty menu? All dishes will be removed from the public menu.')) run(async () => { const { data } = await api.post(endpoint + 'publish/', { revision: state.revision }); receive(data); setNotice('Your menu is published. Connected websites show the update when the page is refreshed.'); }); } }, current && !dirty ? 'Menu is up to date' : state.is_published ? 'Publish menu changes' : 'Publish menu'),
             state.is_published && h('button', { type: 'button', className: 'wcd-secondary', disabled: busy || dirty, onClick: () => { if (window.confirm('Take your menu offline? The connected website will show a menu-unavailable message. Your draft will stay saved.')) run(async () => { const { data } = await api.post(endpoint + 'unpublish/', { revision: state.revision }); receive(data); setNotice('Your menu is offline. Your draft is still saved.'); }); } }, 'Take menu offline'))),
         h('button', { type: 'button', className: 'wcd-menu-text-button', disabled: busy, onClick: () => { if (!dirty || window.confirm('Discard your unsaved menu edits and reload the saved version?')) load(); } }, 'Reload saved menu'),
+        h('details', { className: 'wcd-menu-connection', onToggle: event => { if (event.currentTarget.open) loadHistory(); } },
+          h('summary', null, 'Menu version history'),
+          h('p', null, 'Restore a previously published menu to your draft, then publish when ready.'),
+          versions.length ? h('ul', null, ...versions.map(version => h('li', { key: version.id },
+            h('span', null, `Version ${version.revision} · ${new Date(version.created_at).toLocaleString()} `),
+            h('button', { type: 'button', disabled: busy || dirty, className: 'wcd-menu-text-button',
+              'aria-label': `Restore menu version ${version.revision}`, onClick: () => restore(version) }, 'Restore to draft'))))
+            : h('p', null, 'No saved published versions yet.')),
         h('details', { className: 'wcd-menu-connection' }, h('summary', null, 'Website connection details'), h('p', null, 'MyHomeBro connects this address to your restaurant template during setup. Once connected, published menu updates do not require a website rebuild. Until setup is complete, publishing here alone will not change an existing external website.'), h('label', null, 'Public menu feed address', h('input', { value: state.feed_url, readOnly: true, onFocus: event => event.target.select() }))))));
 }

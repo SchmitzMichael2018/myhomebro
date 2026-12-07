@@ -129,6 +129,8 @@ class WebsiteMenuPhoto(models.Model):
 class WebsiteMenuEvent(models.Model):
     project = models.ForeignKey(WebsiteServiceProject, on_delete=models.CASCADE, related_name="menu_events")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    action = models.CharField(max_length=16, choices=[("saved", "Saved draft"), ("published", "Published"), ("unpublished", "Unpublished")])
+    action = models.CharField(max_length=16, choices=[("saved", "Saved draft"), ("published", "Published"), ("unpublished", "Unpublished"), ("restored", "Restored draft")])
     revision = models.PositiveIntegerField()
+    snapshot = models.JSONField(null=True, blank=True)
+    restored_from = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

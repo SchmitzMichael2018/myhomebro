@@ -125,8 +125,9 @@
     const timeout = setTimeout(()=>controller.abort(), 10000);
     try {
       const feed = new URL(c.menuFeedUrl);
-      if (feed.protocol !== 'https:' || !['www.myhomebro.com','myhomebro.com'].includes(feed.hostname) || !/^\/api\/projects\/public\/restaurant-menus\/[0-9a-f-]{36}\/$/i.test(feed.pathname) || feed.search || feed.hash || feed.username || feed.password || feed.port) throw new Error('Invalid menu connection');
-      const response = await fetch(feed.href, {credentials:'omit', cache:'no-store', signal:controller.signal});
+      const allowedHosts = c.stagingMenuPreview === true ? ['myhomebro.pythonanywhere.com'] : ['www.myhomebro.com', 'myhomebro.com'];
+      if (feed.protocol !== 'https:' || !allowedHosts.includes(feed.hostname) || !/^\/api\/projects\/public\/restaurant-menus\/[0-9a-f-]{36}\/$/i.test(feed.pathname) || feed.search || feed.hash || feed.username || feed.password || feed.port) throw new Error('Invalid menu connection');
+      const response = await fetch(feed.href, {credentials:'omit', cache:'no-store', redirect:'error', signal:controller.signal});
       if (!response.ok) throw new Error('Menu unavailable');
       const data = await response.json();
       if (data.currency !== 'USD' || !Array.isArray(data.items) || data.items.length > 150) throw new Error('Invalid menu');
