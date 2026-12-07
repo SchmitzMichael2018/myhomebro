@@ -163,7 +163,7 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
             obj.terms_accepted_at = None
         super().save_model(request, obj, form, change)
         if obj.proposal_sent_at and (not previous or obj.proposal_sent_at != previous.proposal_sent_at):
-            queue_website_notification(obj, "proposal_available", "Your website proposal is ready", "Review the price, deliverables, service terms, and refund terms in your dashboard before accepting and paying.", "customer")
+            queue_website_notification(obj, "proposal_available", "Your website proposal is ready", "Review your proposal in your dashboard and send us a message if you’d like to discuss the scope or next steps.", "customer")
         preview_became_available = bool(obj.preview_url) and (not previous or previous.preview_url != obj.preview_url)
         if preview_became_available:
             queue_website_notification(obj, "preview_available", "Your website preview is ready", "Open your dashboard to review the preview and send changes or final approval.", "customer")

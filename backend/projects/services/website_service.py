@@ -31,7 +31,8 @@ def _recipients(project, audience):
 def send_website_notification(project, event_type, subject, message, audience="staff"):
     """Deliver a best-effort email and always retain an auditable attempt."""
     recipients = _recipients(project, audience)
-    if (event_type == "project_submitted" and audience == "staff"
+    is_staff_request = audience == "staff" and event_type in {"project_submitted", "change_request"}
+    if (is_staff_request
             and settings.DEPLOYMENT_ENVIRONMENT in {"staging", "production"}):
         recipient = settings.WEBSITE_REQUEST_STAFF_EMAIL
         if not recipient:
@@ -42,7 +43,7 @@ def send_website_notification(project, event_type, subject, message, audience="s
             return
         recipients = [recipient]
     target_url = _dashboard_url(project)
-    if event_type == "project_submitted" and audience == "staff":
+    if is_staff_request:
         origin = str(getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
         target_url = origin + reverse("admin:projects_websiteserviceproject_change", args=[project.pk])
     for recipient in [value for value in recipients if value]:

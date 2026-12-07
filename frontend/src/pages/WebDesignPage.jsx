@@ -113,7 +113,7 @@ export default function WebDesignPage() {
         h('ol', { className: 'wd-journey' }, ...[
           ['Send your website request', 'Tell us what your business needs. Pick a design or ask us to help you choose.'],
           ['Review your proposal', 'We confirm the pages, features, timeline, revisions, and any recurring costs.'],
-          ['Accept and pay', 'If the proposal works for you, accept the terms and pay securely through Stripe.'],
+
           ['Review your preview', 'We build the site using your content and share it for feedback.'],
           ['Approve and launch', 'Once you approve the design, we schedule launch and confirm how you’ll access your website.'],
         ].map(([title, copy]) => h('li', { key: title }, h('h3', null, title), h('p', null, copy))))),

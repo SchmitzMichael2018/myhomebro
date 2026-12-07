@@ -301,6 +301,46 @@ class WebsiteServiceTests(TestCase):
         self.assertIn("Website checkout is unavailable", str(response.data))
         create_session.assert_not_called()
 
+    @override_settings(
+        DEPLOYMENT_ENVIRONMENT="production",
+        FRONTEND_URL="https://website.example.test",
+        WEBSITE_REQUEST_STAFF_EMAIL="staff@example.test",
+        WEBSITE_REQUEST_OWNER_SMS_PRODUCTION_ENABLED=False,
+    )
+    @patch("projects.services.website_service.send_postmark_email", return_value=(True, "Captured"))
+    def test_quote_first_emails_and_customer_question_route(self, send_email):
+        brief = self.create(description="Fictional brief.", contact_details="Email on file.")
+        project_id = brief["id"]
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.post(f"{self.base}{project_id}/submit/").status_code, 200)
+        confirmation = next(call.kwargs for call in send_email.call_args_list
+                            if call.kwargs["subject"] == "We received your website brief")
+        self.assertIn("dashboard", confirmation["text_body"])
+        self.assertIn("Send us a message", confirmation["text_body"])
+        self.assertNotIn("checkout", confirmation["text_body"].lower())
+        with self.captureOnCommitCallbacks(execute=True):
+            self.revise_in_admin(
+                WebsiteServiceProject.objects.get(pk=project_id),
+                quoted_price_cents=115000, proposal_deliverables="Fictional scope",
+                service_terms="Fictional terms", refund_terms="Fictional refund terms",
+            )
+        proposal = next(call.kwargs for call in send_email.call_args_list
+                        if call.kwargs["subject"] == "Your website proposal is ready")
+        self.assertIn("send us a message", proposal["text_body"])
+        self.assertNotIn("paying", proposal["text_body"])
+        detail = self.client.get(f"{self.base}{project_id}/").data
+        self.assertFalse(detail["checkout_eligible"])
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(f"{self.base}{project_id}/requests/",
+                                        {"message": "Can we discuss the scope?"}, format="json")
+        self.assertEqual(response.status_code, 201)
+        project = WebsiteServiceProject.objects.get(pk=project_id)
+        self.assertTrue(project.requests.filter(message="Can we discuss the scope?").exists())
+        message = send_email.call_args.kwargs
+        self.assertEqual(message["to_email"], "staff@example.test")
+        self.assertEqual(message["subject"], "Website customer request received")
+        self.assertIn(f"/admin/projects/websiteserviceproject/{project_id}/change/", message["text_body"])
+
     def revise_in_admin(self, project, **proposal):
         model_admin = WebsiteServiceProjectAdmin(WebsiteServiceProject, AdminSite())
         for field, value in proposal.items():

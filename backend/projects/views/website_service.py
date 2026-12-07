@@ -177,7 +177,7 @@ class WebsiteServiceProjectViewSet(ModelViewSet):
                 project.save(update_fields=["status", "updated_at"])
                 queue_website_notification(project, "project_submitted", "New website project submitted", "A customer submitted a website brief for review.", "staff")
                 queue_website_request_owner_sms(project)
-                queue_website_notification(project, "submission_confirmed", "We received your website brief", "Your brief is in review. We will post scope, price, deliverables, and terms before checkout.", "customer")
+                queue_website_notification(project, "submission_confirmed", "We received your website brief", "Your brief is in review. We’ll post your proposal in your dashboard. Send us a message there if you’d like to discuss your request or next steps.", "customer")
         return Response(self.get_serializer(project).data)
 
     @action(detail=True, methods=["post"])
