@@ -42,7 +42,7 @@ export default function WebsiteQuoteCart({
                 onChange={event => onChange(event.target.checked
                   ? [...selected.filter(id => !item.package || !items.find(row => row.id === id)?.package), item.id]
                   : selected.filter(id => id !== item.id))} />
-              {item.name} · {label}
+              {item.name} — {label}
             </span>
             <small>{item.scope}</small>
           </label>

@@ -128,8 +128,8 @@ class WebsiteServiceTests(TestCase):
                 }, format="json")
                 self.assertEqual(response.status_code, 400)
 
-    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, DEPLOYMENT_ENVIRONMENT="production")
-    def test_menu_editor_is_unavailable_for_new_quotes_and_existing_snapshot_is_preserved(self):
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, DEPLOYMENT_ENVIRONMENT="staging")
+    def test_menu_editor_is_hidden_from_guests_and_existing_snapshot_is_preserved(self):
         items = APIClient().get(self.base + "quote_catalog/").data["items"]
         offered = {item["id"]: item for item in items}
         self.assertNotIn("menu-editor", offered)
@@ -176,7 +176,8 @@ class WebsiteServiceTests(TestCase):
 
     @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, DEPLOYMENT_ENVIRONMENT="staging")
     def test_staging_menu_editor_is_a_standalone_existing_restaurant_service(self):
-        items = APIClient().get(self.base + "quote_catalog/").data["items"]
+        self.assertNotIn("menu-editor", {item["id"] for item in APIClient().get(self.base + "quote_catalog/").data["items"]})
+        items = self.client.get(self.base + "quote_catalog/").data["items"]
         editor = next(item for item in items if item["id"] == "menu-editor")
         self.assertEqual(editor["one_time_cents"], 25000)
         self.assertTrue(editor["existing_only"])

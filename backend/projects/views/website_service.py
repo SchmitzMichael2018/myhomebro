@@ -55,8 +55,12 @@ class RequestSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "status", "response", "created_at"]
 
 
+def quote_cart_enabled():
+    return settings.WEBSITE_QUOTE_CART_ENABLED and settings.DEPLOYMENT_ENVIRONMENT in {"staging", "test"}
+
+
 def menu_editor_quote_enabled():
-    return settings.DEPLOYMENT_ENVIRONMENT in {"staging", "test"}
+    return quote_cart_enabled()
 
 
 class ProjectSerializer(serializers.ModelSerializer):
@@ -88,7 +92,7 @@ class ProjectSerializer(serializers.ModelSerializer):
             if self.instance and self.instance.quote_snapshot and attrs.get("business_type", self.instance.business_type) != self.instance.business_type:
                 raise serializers.ValidationError({"quote_items": "Review your quote selections before changing business type."})
             return attrs
-        if not settings.WEBSITE_QUOTE_CART_ENABLED:
+        if not quote_cart_enabled():
             raise serializers.ValidationError({"quote_items": "The quote cart is disabled."})
         if self.instance and (self.instance.status != "brief" or self.instance.proposal_sent_at or self.instance.paid_at):
             raise serializers.ValidationError({"quote_items": "Quote selections are locked after review begins."})
@@ -137,8 +141,9 @@ class WebsiteServiceProjectViewSet(ModelViewSet):
 
     @action(detail=False, methods=["get"], permission_classes=[AllowAny])
     def quote_catalog(self, request):
-        enabled = settings.WEBSITE_QUOTE_CART_ENABLED
-        return Response({"enabled": enabled, "items": catalog(menu_editor_enabled=menu_editor_quote_enabled()) if enabled else []})
+        enabled = quote_cart_enabled()
+        editor_enabled = enabled and request.user.is_authenticated and menu_editor_quote_enabled()
+        return Response({"enabled": enabled, "items": catalog(menu_editor_enabled=editor_enabled) if enabled else []})
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):
