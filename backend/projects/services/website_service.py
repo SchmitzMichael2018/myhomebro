@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import re
 import uuid
 from datetime import timedelta
 
@@ -10,6 +11,7 @@ from django.utils import timezone
 
 from projects.models_website_service import WebsiteServiceEvent, WebsiteServiceProject
 from projects.services.invites_delivery import send_postmark_email
+from projects.services.sms_service import normalize_phone_to_e164, send_compliant_sms
 
 log = logging.getLogger(__name__)
 WEBSITE_SERVICE_CURRENCY = "usd"
@@ -27,7 +29,18 @@ def _recipients(project, audience):
 
 def send_website_notification(project, event_type, subject, message, audience="staff"):
     """Deliver a best-effort email and always retain an auditable attempt."""
-    for recipient in [value for value in _recipients(project, audience) if value]:
+    recipients = _recipients(project, audience)
+    if (event_type == "project_submitted" and audience == "staff"
+            and settings.DEPLOYMENT_ENVIRONMENT == "staging"):
+        recipient = settings.WEBSITE_REQUEST_STAFF_EMAIL
+        if not recipient:
+            WebsiteServiceEvent.objects.create(
+                project=project, event_type=event_type, recipient="",
+                detail="Staff email recipient is not configured.",
+            )
+            return
+        recipients = [recipient]
+    for recipient in [value for value in recipients if value]:
         delivered = False
         detail = ""
         try:
@@ -57,6 +70,37 @@ def queue_website_notification(project, event_type, subject, message, audience="
         saved_project = WebsiteServiceProject.objects.select_related("owner").filter(pk=project_id).first()
         if saved_project:
             send_website_notification(saved_project, event_type, subject, message, audience)
+
+    transaction.on_commit(deliver, robust=True)
+
+
+def queue_website_request_owner_sms(project):
+    if settings.DEPLOYMENT_ENVIRONMENT != "staging" or not settings.WEBSITE_REQUEST_OWNER_SMS_ENABLED:
+        return
+
+    project_id = project.pk
+
+    def deliver():
+        accepted = False
+        detail = "recipient_not_configured"
+        try:
+            recipient = normalize_phone_to_e164(settings.WEBSITE_REQUEST_OWNER_SMS_TO)
+            if re.fullmatch(r"\+[1-9][0-9]{7,14}", recipient):
+                result = send_compliant_sms(
+                    recipient,
+                    f"MyHomeBro: Website request #{project_id} is ready for review.",
+                    category="website_request_staff",
+                    dedupe_key=f"website_request_staff:{project_id}",
+                )
+                accepted = bool(result.get("ok"))
+                detail = "provider_accepted" if accepted else str(result.get("reason_code") or "not_accepted")
+        except Exception:
+            detail = "sms_dispatch_failed"
+            log.error("Website request owner SMS failed for project %s", project_id)
+        WebsiteServiceEvent.objects.create(
+            project_id=project_id, event_type="project_submitted_sms",
+            recipient="", delivered=accepted, detail=detail[:64],
+        )
 
     transaction.on_commit(deliver, robust=True)
 

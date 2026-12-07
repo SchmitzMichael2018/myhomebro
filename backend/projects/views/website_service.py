@@ -15,7 +15,7 @@ from rest_framework.throttling import UserRateThrottle
 from rest_framework.viewsets import ModelViewSet
 
 from projects.models_website_service import WebsiteServiceMaterial, WebsiteServiceProject, WebsiteServiceRequest
-from projects.services.website_service import ProposalChanged, create_checkout_session, proposal_fingerprint, queue_website_notification
+from projects.services.website_service import ProposalChanged, create_checkout_session, proposal_fingerprint, queue_website_notification, queue_website_request_owner_sms
 from projects.services.website_quote import catalog, snapshot
 
 TEMPLATES = {"contractor-showcase", "contractor-local", "contractor-premium", "restaurant-food", "restaurant-local", "restaurant-dining"}
@@ -166,6 +166,7 @@ class WebsiteServiceProjectViewSet(ModelViewSet):
                 project.status = "review"
                 project.save(update_fields=["status", "updated_at"])
                 queue_website_notification(project, "project_submitted", "New website project submitted", "A customer submitted a website brief for review.", "staff")
+                queue_website_request_owner_sms(project)
                 queue_website_notification(project, "submission_confirmed", "We received your website brief", "Your brief is in review. We will post scope, price, deliverables, and terms before checkout.", "customer")
         return Response(self.get_serializer(project).data)
 

@@ -199,6 +199,61 @@ class WebsiteServiceTests(TestCase):
         response = self.client.post(self.base, {"business_name": "Fictional", "quote_items": ["one-page"]}, format="json")
         self.assertEqual(response.status_code, 400)
 
+    @override_settings(
+        DEPLOYMENT_ENVIRONMENT="staging", WEBSITE_REQUEST_STAFF_EMAIL="website-staff@example.test",
+        WEBSITE_REQUEST_OWNER_SMS_ENABLED=True, WEBSITE_REQUEST_OWNER_SMS_TO="+12025550123",
+    )
+    @patch("projects.services.website_service.send_compliant_sms")
+    @patch("projects.services.website_service.send_postmark_email")
+    def test_submit_dispatches_independent_staff_email_and_sms_once(self, email, sms):
+        for broken in ("none", "email", "sms"):
+            with self.subTest(broken=broken):
+                def email_result(**kwargs):
+                    if broken == "email" and kwargs["to_email"] == "website-staff@example.test":
+                        raise RuntimeError("Email unavailable")
+                    return True, "Accepted"
+
+                email.reset_mock()
+                email.side_effect = email_result
+                sms.reset_mock()
+                sms.return_value = {"ok": True}
+                sms.side_effect = RuntimeError("SMS unavailable") if broken == "sms" else None
+                with self.captureOnCommitCallbacks(execute=True):
+                    brief = self.create(description="Fictional brief.", contact_details="Email on file.")
+                email.assert_not_called()
+                sms.assert_not_called()
+
+                with self.captureOnCommitCallbacks(execute=True):
+                    for _ in range(2):
+                        response = self.client.post(f'{self.base}{brief["id"]}/submit/')
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.data["status"], "review")
+                    email.assert_not_called()
+                    sms.assert_not_called()
+                self.assertEqual(
+                    [(call.kwargs["to_email"], call.kwargs["subject"]) for call in email.call_args_list],
+                    [("website-staff@example.test", "New website project submitted"),
+                     (self.owner.email, "We received your website brief")],
+                )
+                sms.assert_called_once_with(
+                    "+12025550123", f'MyHomeBro: Website request #{brief["id"]} is ready for review.',
+                    category="website_request_staff", dedupe_key=f'website_request_staff:{brief["id"]}',
+                )
+                self.assertEqual(dict(WebsiteServiceEvent.objects.filter(project_id=brief["id"])
+                                      .values_list("event_type", "delivered")), {
+                    "project_submitted": broken != "email", "project_submitted_sms": broken != "sms",
+                    "submission_confirmed": True,
+                })
+
+    @override_settings(DEPLOYMENT_ENVIRONMENT="production", WEBSITE_REQUEST_OWNER_SMS_ENABLED=True)
+    @patch("projects.services.website_service.send_compliant_sms")
+    @patch("projects.services.website_service.send_postmark_email", return_value=(True, "Accepted"))
+    def test_website_request_sms_is_off_in_production(self, email, sms):
+        brief = self.create(description="Fictional brief.", contact_details="Email on file.")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.post(f'{self.base}{brief["id"]}/submit/').status_code, 200)
+        sms.assert_not_called()
+
     def revise_in_admin(self, project, **proposal):
         model_admin = WebsiteServiceProjectAdmin(WebsiteServiceProject, AdminSite())
         for field, value in proposal.items():
