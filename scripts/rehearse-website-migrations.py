@@ -53,6 +53,7 @@ def rehearse(database_path):
     import django
 
     django.setup()
+    from django.contrib.auth import get_user_model
     from django.db import connection
     from django.db.migrations.executor import MigrationExecutor
 
@@ -63,7 +64,7 @@ def rehearse(database_path):
         return executor.loader.project_state(target).apps
 
     baseline = migrate("0334_restaurant_menu")
-    owner = baseline.get_model("accounts", "User").objects.create(email="rehearsal@example.test", password="!")
+    owner = get_user_model().objects.create(email="rehearsal@example.test", password="!", phone_number="")
     existing = baseline.get_model("projects", "WebsiteServiceProject").objects.create(
         owner_id=owner.pk, business_name="Fictional Juniper Cafe", business_type="restaurant",
         description="Original fictional scope", status="review",
@@ -116,7 +117,15 @@ def main():
         database_path = Path(directory) / "rehearsal.sqlite3"
         database_path.touch(mode=0o600, exist_ok=False)
         clone_schema(args.source.resolve(strict=True), database_path)
-        rehearse(database_path)
+        try:
+            rehearse(database_path)
+        finally:
+            from django.conf import settings
+
+            if settings.configured:
+                from django.db import connections
+
+                connections.close_all()
 
 
 if __name__ == "__main__":
