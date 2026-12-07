@@ -160,7 +160,7 @@ for (const includeCare of [false, true]) {
       created += 1;
       return route.fulfill({ status: 201, json: {
         ...input, id: 61, status: 'brief',
-        quote_snapshot: { selected_ids: selected, one_time_cents: 115000, monthly_cents: includeCare ? 4900 : 0 },
+        quote_snapshot: { path: 'build', selected_ids: selected, one_time_cents: 115000, monthly_cents: includeCare ? 4900 : 0 },
       } });
     });
 
