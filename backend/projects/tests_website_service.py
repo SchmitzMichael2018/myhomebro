@@ -246,7 +246,10 @@ class WebsiteServiceTests(TestCase):
                     "submission_confirmed": True,
                 })
 
-    @override_settings(DEPLOYMENT_ENVIRONMENT="production", WEBSITE_REQUEST_OWNER_SMS_ENABLED=True)
+    @override_settings(
+        DEPLOYMENT_ENVIRONMENT="production", WEBSITE_REQUEST_OWNER_SMS_ENABLED=True,
+        WEBSITE_REQUEST_OWNER_SMS_PRODUCTION_ENABLED=False, WEBSITE_REQUEST_STAFF_EMAIL="staff@example.test",
+    )
     @patch("projects.services.website_service.send_compliant_sms")
     @patch("projects.services.website_service.send_postmark_email", return_value=(True, "Accepted"))
     def test_website_request_sms_is_off_in_production(self, email, sms):
@@ -254,6 +257,49 @@ class WebsiteServiceTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(self.client.post(f'{self.base}{brief["id"]}/submit/').status_code, 200)
         sms.assert_not_called()
+        self.assertEqual(email.call_args_list[0].kwargs["to_email"], "staff@example.test")
+        self.assertEqual(email.call_count, 2)
+
+    @override_settings(
+        DEPLOYMENT_ENVIRONMENT="production", WEBSITE_REQUEST_OWNER_SMS_ENABLED=False,
+        WEBSITE_REQUEST_OWNER_SMS_PRODUCTION_ENABLED=True, WEBSITE_REQUEST_OWNER_SMS_TO="+12025550123",
+        WEBSITE_REQUEST_STAFF_EMAIL="staff@example.test",
+    )
+    @patch("projects.services.website_service.send_compliant_sms", return_value={"ok": True})
+    @patch("projects.services.website_service.send_postmark_email", return_value=(True, "Accepted"))
+    def test_production_sms_uses_only_its_production_switch_and_deduplicates(self, email, sms):
+        brief = self.create(description="Fictional brief.", contact_details="Email on file.")
+        with self.captureOnCommitCallbacks(execute=True):
+            for _ in range(2):
+                self.assertEqual(self.client.post(f'{self.base}{brief["id"]}/submit/').status_code, 200)
+        sms.assert_called_once()
+        self.assertEqual(email.call_count, 2)
+        event = WebsiteServiceEvent.objects.get(project_id=brief["id"], event_type="project_submitted_sms")
+        self.assertEqual((event.recipient, event.detail), ("", "provider_accepted"))
+
+    @override_settings(DEPLOYMENT_ENVIRONMENT="production", WEBSITE_QUOTE_CART_ENABLED=True)
+    def test_production_catalog_has_its_own_switch_and_rejects_the_staging_editor(self):
+        with self.settings(WEBSITE_QUOTE_CART_PRODUCTION_ENABLED=False):
+            self.assertEqual(self.client.get(self.base + "quote_catalog/").data, {"enabled": False, "items": []})
+        with self.settings(WEBSITE_QUOTE_CART_PRODUCTION_ENABLED=True):
+            catalog_response = self.client.get(self.base + "quote_catalog/").data
+            self.assertTrue(catalog_response["enabled"])
+            self.assertNotIn("menu-editor", {item["id"] for item in catalog_response["items"]})
+            self.assertEqual(self.create(quote_items=["multi-page"])["quote_snapshot"]["one_time_cents"], 95000)
+            response = self.client.post(self.base, {
+                "business_name": "Fictional Cafe", "business_type": "restaurant",
+                "quote_path": "improve", "quote_items": ["menu-editor"],
+            }, format="json")
+            self.assertEqual(response.status_code, 400)
+
+    @override_settings(DEPLOYMENT_ENVIRONMENT="production", WEBSITE_SERVICE_STRIPE_LIVE_ENABLED=True)
+    @patch("stripe.checkout.Session.create")
+    def test_quote_first_production_does_not_start_website_checkout(self, create_session):
+        brief = self.create()
+        response = self.client.post(f'{self.base}{brief["id"]}/checkout/', {"accept_terms": True}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Website checkout is unavailable", str(response.data))
+        create_session.assert_not_called()
 
     def revise_in_admin(self, project, **proposal):
         model_admin = WebsiteServiceProjectAdmin(WebsiteServiceProject, AdminSite())

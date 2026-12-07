@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.urls import reverse
 from django.utils import timezone
 
 from projects.models_website_service import WebsiteServiceEvent, WebsiteServiceProject
@@ -31,7 +32,7 @@ def send_website_notification(project, event_type, subject, message, audience="s
     """Deliver a best-effort email and always retain an auditable attempt."""
     recipients = _recipients(project, audience)
     if (event_type == "project_submitted" and audience == "staff"
-            and settings.DEPLOYMENT_ENVIRONMENT == "staging"):
+            and settings.DEPLOYMENT_ENVIRONMENT in {"staging", "production"}):
         recipient = settings.WEBSITE_REQUEST_STAFF_EMAIL
         if not recipient:
             WebsiteServiceEvent.objects.create(
@@ -40,6 +41,10 @@ def send_website_notification(project, event_type, subject, message, audience="s
             )
             return
         recipients = [recipient]
+    target_url = _dashboard_url(project)
+    if event_type == "project_submitted" and audience == "staff":
+        origin = str(getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
+        target_url = origin + reverse("admin:projects_websiteserviceproject_change", args=[project.pk])
     for recipient in [value for value in recipients if value]:
         delivered = False
         detail = ""
@@ -47,7 +52,7 @@ def send_website_notification(project, event_type, subject, message, audience="s
             delivered, detail = send_postmark_email(
                 to_email=recipient,
                 subject=subject,
-                text_body=f"{message}\n\nProject: {project.business_name}\n{_dashboard_url(project)}",
+                text_body=f"{message}\n\nProject: {project.business_name}\n{target_url}",
                 html_body=None,
             )
         except Exception as exc:  # Notification failures must not lose customer work.
@@ -74,8 +79,14 @@ def queue_website_notification(project, event_type, subject, message, audience="
     transaction.on_commit(deliver, robust=True)
 
 
+def website_request_owner_sms_enabled():
+    if settings.DEPLOYMENT_ENVIRONMENT == "production":
+        return settings.WEBSITE_REQUEST_OWNER_SMS_PRODUCTION_ENABLED
+    return settings.DEPLOYMENT_ENVIRONMENT == "staging" and settings.WEBSITE_REQUEST_OWNER_SMS_ENABLED
+
+
 def queue_website_request_owner_sms(project):
-    if settings.DEPLOYMENT_ENVIRONMENT != "staging" or not settings.WEBSITE_REQUEST_OWNER_SMS_ENABLED:
+    if not website_request_owner_sms_enabled():
         return
 
     project_id = project.pk
@@ -172,6 +183,8 @@ class ProposalChanged(ValueError):
 
 
 def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
+    if settings.DEPLOYMENT_ENVIRONMENT == "production":
+        raise ValueError("Website checkout is unavailable. Contact MyHomeBro about your proposal.")
     if not terms_accepted:
         raise ValueError("Accept the displayed proposal, service terms, and refund terms before checkout.")
     if not isinstance(accepted_fingerprint, str) or not accepted_fingerprint:

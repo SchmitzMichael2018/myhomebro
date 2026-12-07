@@ -1208,6 +1208,8 @@ def stripe_webhook(request):
             "checkout.session.async_payment_failed",
             "checkout.session.expired",
         ) and (data_obj.get("metadata") or {}).get("kind") == "website_service":
+            if settings.DEPLOYMENT_ENVIRONMENT == "production":
+                return HttpResponse(status=200)
             try:
                 if event_type == "checkout.session.async_payment_failed":
                     sync_website_service_checkout_unavailable(data_obj, reason="async_payment_failed")

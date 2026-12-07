@@ -56,11 +56,13 @@ class RequestSerializer(serializers.ModelSerializer):
 
 
 def quote_cart_enabled():
+    if settings.DEPLOYMENT_ENVIRONMENT == "production":
+        return settings.WEBSITE_QUOTE_CART_PRODUCTION_ENABLED
     return settings.WEBSITE_QUOTE_CART_ENABLED and settings.DEPLOYMENT_ENVIRONMENT in {"staging", "test"}
 
 
 def menu_editor_quote_enabled():
-    return quote_cart_enabled()
+    return settings.DEPLOYMENT_ENVIRONMENT in {"staging", "test"} and quote_cart_enabled()
 
 
 class ProjectSerializer(serializers.ModelSerializer):
@@ -120,7 +122,10 @@ class ProjectSerializer(serializers.ModelSerializer):
         return None
 
     def get_checkout_eligible(self, obj):
-        return bool(obj.has_complete_proposal and obj.proposal_sent_at and obj.payment_status != "paid")
+        return bool(
+            settings.DEPLOYMENT_ENVIRONMENT != "production"
+            and obj.has_complete_proposal and obj.proposal_sent_at and obj.payment_status != "paid"
+        )
 
     def validate_template_id(self, value):
         if value and value not in TEMPLATES:
