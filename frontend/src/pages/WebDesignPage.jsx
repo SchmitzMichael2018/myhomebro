@@ -78,11 +78,11 @@ export default function WebDesignPage() {
   const initialTemplate = findWebsiteTemplate(typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('template'));
   const [selectedTemplate,setSelectedTemplate] = useState(initialTemplate?.id || '');
   const [business,setBusiness] = useState(initialTemplate?.type || 'Contractor');
-  const [quotePathsEnabled, setQuotePathsEnabled] = useState(false);
+  const [quotePackages, setQuotePackages] = useState([]);
   useEffect(() => {
     let active = true;
     api.get('/projects/website-service-projects/quote_catalog/')
-      .then(({ data }) => { if (active) setQuotePathsEnabled(data.enabled === true); })
+      .then(({ data }) => { if (active && data.enabled === true) setQuotePackages(data.items.filter(item => item.package)); })
       .catch(() => {});
     return () => { active = false; };
   }, []);
@@ -100,6 +100,14 @@ export default function WebDesignPage() {
           h('div', { className: 'wd-actions' }, h('a', { className: 'wd-button', href: '#templates' }, 'Explore the designs'), h('a', { className: 'wd-text-link', href: '#quote' }, 'Start a free website request →'))),
         h('div', { className: 'wd-hero-preview' }, h(TemplateThumbnail, { template: WEBSITE_TEMPLATES[0], featured: true }))),
       h(TemplateGallery),
+      quotePackages.length > 0 && h('section', { id: 'packages', className: 'wd-container wd-section' },
+        h('h2', null, 'Draft website packages'),
+        ...quotePackages.map(item => h('article', { key: item.id },
+          h('h3', null, item.name),
+          h('p', null, item.one_time_cents == null ? 'By quote' :
+            new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+              .format(item.one_time_cents / 100)),
+          h('p', null, item.scope)))),
       h('section', { id: 'process', className: 'wd-container wd-section' },
         h('div', { className: 'wd-section-heading' }, h('h2', null, 'How your website gets built'), h('p', null, 'You’ll see the what’s included and what it costs before you decide whether to go ahead.')),
         h('ol', { className: 'wd-journey' }, ...[
@@ -113,7 +121,7 @@ export default function WebDesignPage() {
         h('div', { className: 'wd-credit-notes' }, h('h3', null, 'Two ways to connect with MyHomeBro'), h('p', null, h('strong', null, 'Referral rewards'), h('br'), 'Share your referral QR code or link under the applicable MyHomeBro referral program.'), h('p', null, h('strong', null, 'Proposed website credits'), h('br'), 'Earn toward your development cost through eligible platform activity. Separate from referral rewards.'), h('p', { className: 'wd-small' }, 'Website credits are not yet available. Amounts, eligibility, limits, redemption, and treatment of maintenance fees must be finalized before enrollment. No credit or reimbursement is guaranteed.')))),
       h('section', { className: 'wd-container wd-care' }, h('div', null, h('p', { className: 'wd-eyebrow' }, 'AFTER LAUNCH'), h('h2', null, 'You run your business.', h('br'), 'We can look after the website.')), h('div', null, h('p', null, 'Choose a one-time build with website access at launch, or ask about ongoing maintenance for content updates, website checks, and hosting management.'), h('p', { className: 'wd-small' }, 'Maintenance scope, response times, domain renewals, hosting costs, and third-party charges are agreed separately. Custom ordering, booking systems, and advanced features are quoted individually.'))),
       h('section', { id: 'quote', className: 'wd-container wd-section wd-quote' }, h('div', null, h('p', { className: 'wd-eyebrow' }, 'LET’S TALK ABOUT YOUR WEBSITE'), h('h2', null, 'A fresh start.', h('br'), 'Or a better next step.'), h('p', { className: 'wd-lead' }, 'Tell us what you have in mind. We’ll help identify the right starting point and scope.'), h('a', { className: 'wd-text-link', href: `mailto:${EMAIL}` }, EMAIL)), h('div', { className: 'wd-intake' },
-        quotePathsEnabled && h('div', { className: 'wd-actions' },
+        quotePackages.length > 0 && h('div', { className: 'wd-actions' },
           h(Link, { className: 'wd-button', to: '/webdesign/dashboard?quote-path=build' }, 'Build a website'),
           h(Link, { className: 'wd-text-link', to: '/webdesign/dashboard?quote-path=improve' }, 'Improve my existing site')),
         h('h3', null, 'Start your website request'),
