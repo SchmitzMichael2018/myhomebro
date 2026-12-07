@@ -8,7 +8,8 @@ export default function WebsiteQuoteCart({
 }) {
   const standard = selected.includes('multi-page');
   const tracking = selected.includes('action-tracking');
-  const offered = items.filter(item => !item.restaurant || !businessType || businessType === 'restaurant');
+  const offered = items.filter(item => (!item.restaurant || !businessType || businessType === 'restaurant')
+    && (!item.existing_only || path === 'improve'));
   const included = item => (standard && item.included_with_standard) || (tracking && item.id === 'analytics');
   const price = item => tracking && item.id === 'action-tracking' && (standard || existingAnalytics)
     ? item.upgrade_cents : item.one_time_cents;

@@ -43,13 +43,19 @@ export default function WebsiteCustomerDashboard() {
   }, []);
   const params = new URLSearchParams(location.search);
   const requestedIds = params.getAll('quote');
-  const selected = [...new Set(requestedIds)].filter(id => catalog.some(item => item.id === id));
   const path = params.get('quote-path');
+  const selected = [...new Set(requestedIds)].filter(id => catalog.some(item => item.id === id
+    && (!item.existing_only || path === 'improve')));
   const explicitProject = params.get('project');
   const newQuote = catalog.length > 0 && !explicitProject
     && (selected.length > 0 || (!requestedIds.length && ['build', 'improve'].includes(path)));
   const updateQuoteParam = (key, value) => {
     params.set(key, value);
+    if (key === 'quote-path' && value !== 'improve') {
+      const retained = selected.filter(id => !catalog.find(item => item.id === id)?.existing_only);
+      params.delete('quote');
+      retained.forEach(id => params.append('quote', id));
+    }
     navigate({ search: params.toString() }, { replace: true });
   };
   const updateGuestCart = ids => {
@@ -194,7 +200,7 @@ function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalyt
             h('section', { className: 'wcd-card', id: 'wcd-brief' }, h('div', { className: 'wcd-card-heading' }, h('div', null, h('p', { className: 'wcd-eyebrow' }, '01 / THE FOUNDATION'), h('h2', null, 'Your website request')), h('span', { className: 'wcd-muted' }, dirty ? 'Unsaved changes' : project ? 'Saved' : 'Not saved yet')),
               h('form', { onSubmit: event => { event.preventDefault(); run(async () => {
                 const saveQuote = quoteEditable && (!project || quoteDirty || brief.business_type !== project.business_type);
-                const payload = saveQuote ? { ...brief, quote_items: quoteItems.filter(id => catalog.some(item => item.id === id && (!item.restaurant || brief.business_type === 'restaurant'))), quote_path: quotePath, existing_analytics: existingAnalytics } : brief;
+                const payload = saveQuote ? { ...brief, quote_items: quoteItems.filter(id => catalog.some(item => item.id === id && (!item.restaurant || brief.business_type === 'restaurant') && (!item.existing_only || quotePath === 'improve'))), quote_path: quotePath, existing_analytics: existingAnalytics } : brief;
                 const { data } = project ? await api.patch(`${endpoint}${project.id}/`, payload) : await api.post(endpoint, payload);
                 receive(data); setDirty(false); setQuoteDirty(false); setNotice('Your website request was saved.');
               }); } }, h('fieldset', { disabled: busy, className: 'wcd-fields' },
@@ -207,7 +213,11 @@ function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalyt
                 field('Public business contact information', 'contact_details', { rows: 3, wide: true, maxLength: 3000, placeholder: 'The business phone, email, address, and social links you want shown on your website.' }),
                 field('Look, feel, and other requests', 'design_notes', { rows: 3, wide: true, placeholder: 'Colors, reference websites, features, timing, budget, and maintenance preferences. Please do not share passwords.' }),
                 quoteEditable && h(WebsiteQuoteCart, { items: catalog, selected: quoteItems, path: quotePath, existingAnalytics, businessType: brief.business_type,
-                  onPathChange: value => { setQuotePath(value); setQuoteDirty(true); setDirty(true); },
+                  onPathChange: value => {
+                    setQuotePath(value);
+                    if (value !== 'improve') setQuoteItems(ids => ids.filter(id => !catalog.find(item => item.id === id)?.existing_only));
+                    setQuoteDirty(true); setDirty(true);
+                  },
                   onAnalyticsChange: value => { setExistingAnalytics(value); setQuoteDirty(true); setDirty(true); }, onChange: ids => { setQuoteItems(ids); setQuoteDirty(true); setDirty(true); } }),
                 h('div', { className: 'wcd-wide wcd-actions' }, h('button', { className: 'wcd-primary', type: 'submit', 'data-testid': 'website-save-brief' }, busy ? 'Saving…' : project ? 'Save changes' : 'Save request'), template && h('a', { href: websiteTemplateDemoUrl(template.id), target: '_blank', rel: 'noopener noreferrer' }, 'View design demo ↗'))))),
             h('aside', { className: 'wcd-right' },

@@ -128,7 +128,7 @@ class WebsiteServiceTests(TestCase):
                 }, format="json")
                 self.assertEqual(response.status_code, 400)
 
-    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True)
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, DEPLOYMENT_ENVIRONMENT="production")
     def test_menu_editor_is_unavailable_for_new_quotes_and_existing_snapshot_is_preserved(self):
         items = APIClient().get(self.base + "quote_catalog/").data["items"]
         offered = {item["id"]: item for item in items}
@@ -173,6 +173,25 @@ class WebsiteServiceTests(TestCase):
             tracking = self.create(existing_analytics=configured, quote_items=["action-tracking", "care"])
             self.assertEqual((tracking["quote_snapshot"]["one_time_cents"], tracking["quote_snapshot"]["monthly_cents"]),
                              (expected, 4900))
+
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, DEPLOYMENT_ENVIRONMENT="staging")
+    def test_staging_menu_editor_is_a_standalone_existing_restaurant_service(self):
+        items = APIClient().get(self.base + "quote_catalog/").data["items"]
+        editor = next(item for item in items if item["id"] == "menu-editor")
+        self.assertEqual(editor["one_time_cents"], 25000)
+        self.assertTrue(editor["existing_only"])
+        self.assertFalse(editor["included_with_standard"])
+
+        self.assertEqual(self.create(quote_items=["multi-page"])["quote_snapshot"]["one_time_cents"], 95000)
+        record = self.create(quote_path="improve", current_website="https://example.test",
+                             quote_items=["menu-editor"])
+        self.assertEqual(record["quote_snapshot"]["one_time_cents"], 25000)
+        for business, path in [("restaurant", "build"), ("contractor", "improve")]:
+            response = self.client.post(self.base, {
+                "business_name": "Fictional Website", "business_type": business,
+                "quote_path": path, "quote_items": ["menu-editor"],
+            }, format="json")
+            self.assertEqual(response.status_code, 400)
 
     @override_settings(WEBSITE_QUOTE_CART_ENABLED=False)
     def test_catalog_and_selection_are_disabled_by_default(self):

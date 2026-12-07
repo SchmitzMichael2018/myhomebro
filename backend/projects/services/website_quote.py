@@ -2,7 +2,7 @@
 
 PATHS = {"build": "Build a website", "improve": "Improve my existing site"}
 PACKAGES = {"one-page", "multi-page", "pro"}
-RESTAURANT = {"static-menu", "menu-entry", "ordering-link"}
+RESTAURANT = {"static-menu", "menu-entry", "ordering-link", "menu-editor"}
 STANDARD_INCLUDED = {"analytics", "static-menu", "ordering-link"}
 ANALYTICS_UPGRADE_CENTS = 8000
 ITEMS = {
@@ -16,6 +16,7 @@ ITEMS = {
     "business-texting": ("Business texting + shared inbox", "One number and shared inbox, subject to provider approval. Provider and usage fees separate.", 49500, "from"),
     "hosted-checkout": ("Hosted checkout setup", "Set up and test one checkout for a product, service, or deposit. Processing fees separate.", 25000, "from"),
     "static-menu": ("Static restaurant menu", "One mobile-friendly menu page using copy-ready content.", 12500, "fixed"),
+    "menu-editor": ("Self-Service Menu Editor", "Set up menu editing, explicit publishing, and version restore for a compatible existing restaurant website. Menu data entry, ordering, and POS integration are separate.", 25000, "fixed"),
     "menu-entry": ("Menu data entry", "Enter and format up to 30 supplied items, prices, and categories.", 12000, "fixed"),
     "ordering-link": ("Link an existing ordering service", "Add and test one existing ordering button for one location.", 5000, "fixed"),
     "analytics": ("Basic Analytics", "Visits, popular pages, and traffic sources in a client-owned account.", 9500, "fixed"),
@@ -25,21 +26,27 @@ ITEMS = {
 }
 
 
-def catalog():
+def catalog(*, menu_editor_enabled=False):
     return [
         dict(id=key, name=name, scope=scope, price_kind=kind, package=key in PACKAGES,
              restaurant=key in RESTAURANT, included_with_standard=key in STANDARD_INCLUDED,
+             existing_only=key == "menu-editor",
              upgrade_cents=ANALYTICS_UPGRADE_CENTS if key == "action-tracking" else None,
              one_time_cents=amount if kind != "monthly" else 0,
              monthly_cents=amount if kind == "monthly" else 0)
         for key, (name, scope, amount, kind) in ITEMS.items()
+        if key != "menu-editor" or menu_editor_enabled
     ]
 
 
-def snapshot(ids, business_type, path="build", existing_analytics=False):
+def snapshot(ids, business_type, path="build", existing_analytics=False, *, menu_editor_enabled=False):
     selected = set(ids)
     if path not in PATHS or len(selected) != len(ids) or selected.difference(ITEMS):
         raise ValueError("Choose valid services once each.")
+    if "menu-editor" in selected and not menu_editor_enabled:
+        raise ValueError("Choose valid services once each.")
+    if "menu-editor" in selected and path != "improve":
+        raise ValueError("The menu editor is for compatible existing restaurant sites.")
     if len(selected & PACKAGES) > 1:
         raise ValueError("Choose just one website package.")
     restaurant = business_type == "restaurant"
@@ -51,7 +58,7 @@ def snapshot(ids, business_type, path="build", existing_analytics=False):
     if not restaurant:
         included = included - RESTAURANT
     lines = []
-    for item in catalog():
+    for item in catalog(menu_editor_enabled=menu_editor_enabled):
         key = item["id"]
         if key not in selected and key not in included:
             continue

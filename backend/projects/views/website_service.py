@@ -55,6 +55,10 @@ class RequestSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "status", "response", "created_at"]
 
 
+def menu_editor_quote_enabled():
+    return settings.DEPLOYMENT_ENVIRONMENT in {"staging", "test"}
+
+
 class ProjectSerializer(serializers.ModelSerializer):
     quote_items = serializers.ListField(
         child=serializers.CharField(max_length=40), max_length=20, required=False, write_only=True,
@@ -100,7 +104,8 @@ class ProjectSerializer(serializers.ModelSerializer):
                 attrs["quote_snapshot"] = existing
             else:
                 attrs["quote_snapshot"] = snapshot(selected, business_type, path or existing.get('path', 'build'),
-                                                      existing.get('existing_analytics', False) if existing_analytics is None else existing_analytics)
+                                                      existing.get('existing_analytics', False) if existing_analytics is None else existing_analytics,
+                                                      menu_editor_enabled=menu_editor_quote_enabled())
         except ValueError as error:
             raise serializers.ValidationError({"quote_items": str(error)}) from error
         return attrs
@@ -133,7 +138,7 @@ class WebsiteServiceProjectViewSet(ModelViewSet):
     @action(detail=False, methods=["get"], permission_classes=[AllowAny])
     def quote_catalog(self, request):
         enabled = settings.WEBSITE_QUOTE_CART_ENABLED
-        return Response({"enabled": enabled, "items": catalog() if enabled else []})
+        return Response({"enabled": enabled, "items": catalog(menu_editor_enabled=menu_editor_quote_enabled()) if enabled else []})
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):
