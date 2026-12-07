@@ -1,53 +1,93 @@
-"""Server-owned sample catalog for the gated website inquiry pilot."""
+"""Price list and server-owned totals for draft website quotes."""
 
+PATHS = {"build": "Build a website", "improve": "Improve my existing site"}
+PACKAGES = {"one-page", "multi-page", "pro"}
+RESTAURANT = {"static-menu", "menu-entry", "ordering-link"}
+STANDARD_INCLUDED = {"analytics", "static-menu", "ordering-link"}
+ANALYTICS_UPGRADE_CENTS = 8000
 ITEMS = {
-    "one-page": ("One-page website", "Template-based page, one revision, and domain connection.", 50000, 0),
-    "multi-page": ("Multi-page website", "Up to four template-based pages, two revisions, and domain connection.", 95000, 0),
-    "static-menu": ("Static restaurant menu", "A static menu page using supplied content.", 12500, 0),
-    "menu-entry": ("Initial menu entry", "Optional entry of the restaurant's supplied dishes.", 12000, 0),
-    "care": ("Website care", "Ongoing updates. Hosting and other provider fees are separate.", 0, 4900),
-    "custom-ordering": ("Custom ordering or POS", "Requires separate scope and a custom quote.", None, None),
+    "one-page": ("Starter", "One mobile-friendly page, one primary action, two revision rounds, and domain connection.", 50000, "fixed"),
+    "multi-page": ("Standard", "Up to four pages, a contact or inquiry form, Basic Analytics, two revision rounds, domain connection, and one existing ordering link where applicable. A static menu can count as one of the four pages.", 95000, "fixed"),
+    "pro": ("Pro", "Larger sites, custom layouts, migrations, or advanced integrations. Scope and timeline are agreed separately.", None, "quote"),
+    "small-fix": ("Small website fix", "One scoped fix on a compatible site, such as a broken button or small layout issue.", 9500, "fixed"),
+    "extra-page": ("Extra standard page", "One page using the existing design and client-provided content.", 15000, "fixed"),
+    "extra-revision": ("Extra revision round", "One consolidated round of edits within the agreed scope.", 9500, "fixed"),
+    "business-email": ("Business email setup", "One domain mailbox with send and receive testing. Mailbox subscription separate.", 15000, "fixed"),
+    "business-texting": ("Business texting + shared inbox", "One number and shared inbox, subject to provider approval. Provider and usage fees separate.", 49500, "from"),
+    "hosted-checkout": ("Hosted checkout setup", "Set up and test one checkout for a product, service, or deposit. Processing fees separate.", 25000, "from"),
+    "static-menu": ("Static restaurant menu", "One mobile-friendly menu page using copy-ready content.", 12500, "fixed"),
+    "menu-entry": ("Menu data entry", "Enter and format up to 30 supplied items, prices, and categories.", 12000, "fixed"),
+    "ordering-link": ("Link an existing ordering service", "Add and test one existing ordering button for one location.", 5000, "fixed"),
+    "analytics": ("Basic Analytics", "Visits, popular pages, and traffic sources in a client-owned account.", 9500, "fixed"),
+    "action-tracking": ("Lead & Action Tracking", "Set up Basic Analytics if needed and track up to three agreed actions. Monthly reporting is separate.", 17500, "fixed"),
+    "custom-ordering": ("Custom work", "AI assistant, inventory sync, booking, custom ordering, or other integrations. Workflow and provider costs are scoped separately.", None, "quote"),
+    "care": ("Website Care + Monthly Report", "Monthly traffic and configured actions report with one recommendation, a check of the main inquiry form or ordering link, and up to 30 minutes of minor edits. Analytics setup is separate unless included. Unused time expires each month.", 4900, "monthly"),
 }
 
 
 def catalog():
     return [
-        dict(id=key, name=name, scope=scope, one_time_cents=once, monthly_cents=monthly)
-        for key, (name, scope, once, monthly) in ITEMS.items()
+        dict(id=key, name=name, scope=scope, price_kind=kind, package=key in PACKAGES,
+             restaurant=key in RESTAURANT, included_with_standard=key in STANDARD_INCLUDED,
+             upgrade_cents=ANALYTICS_UPGRADE_CENTS if key == "action-tracking" else None,
+             one_time_cents=amount if kind != "monthly" else 0,
+             monthly_cents=amount if kind == "monthly" else 0)
+        for key, (name, scope, amount, kind) in ITEMS.items()
     ]
 
 
-def snapshot(ids, business_type):
+def snapshot(ids, business_type, path="build", existing_analytics=False):
     selected = set(ids)
-    if len(selected) != len(ids) or selected.difference(ITEMS):
+    if path not in PATHS or len(selected) != len(ids) or selected.difference(ITEMS):
         raise ValueError("Choose valid services once each.")
-    if {"one-page", "multi-page"} <= selected:
+    if len(selected & PACKAGES) > 1:
         raise ValueError("Choose just one website package.")
-    restaurant_items = {"static-menu", "menu-entry", "custom-ordering"}
-    if selected & restaurant_items and business_type != "restaurant":
+    restaurant = business_type == "restaurant"
+    if selected & RESTAURANT and not restaurant:
         raise ValueError("Restaurant services require a restaurant inquiry.")
-    items = [item for item in catalog() if item["id"] in selected]
-    return {
-        "catalog_version": "sample-v2",
-        "items": items,
-        "one_time_cents": sum(item["one_time_cents"] or 0 for item in items),
-        "monthly_cents": sum(item["monthly_cents"] or 0 for item in items),
-        "custom_quote": any(item["one_time_cents"] is None for item in items),
-    } if items else {}
 
-
-def proposal_scope(quote):
-    def money(cents):
-        return f"${cents / 100:,.2f}"
-
+    standard = "multi-page" in selected
+    included = STANDARD_INCLUDED if standard else set()
+    if not restaurant:
+        included = included - RESTAURANT
     lines = []
-    for item in quote["items"]:
-        price = "Custom quote" if item["one_time_cents"] is None else money(item["one_time_cents"])
-        if item["monthly_cents"]:
-            price = f'{money(item["monthly_cents"])}/month'
-        lines.append(f'{item["name"]} ({price}, sample estimate): {item["scope"]}')
-    return "\n".join(lines + [
-        f'Estimated one-time subtotal: {money(quote["one_time_cents"])}',
-        f'Estimated recurring services: {money(quote["monthly_cents"])}/month',
-        "Provider fees are separate. Confirm all scope and pricing before sending.",
-    ])
+    for item in catalog():
+        key = item["id"]
+        if key not in selected and key not in included:
+            continue
+        if key in included or key == "analytics" and "action-tracking" in selected:
+            item = dict(item, one_time_cents=0, price_kind="included")
+        elif key == "action-tracking" and (standard or existing_analytics):
+            item = dict(item, one_time_cents=ANALYTICS_UPGRADE_CENTS)
+        lines.append(item)
+    return {
+        "catalog_version": "launch-draft-v1",
+        "path": path,
+        "existing_analytics": existing_analytics,
+        "selected_ids": ids,
+        "items": lines,
+        "one_time_cents": sum(item["one_time_cents"] or 0 for item in lines),
+        "monthly_cents": sum(item["monthly_cents"] for item in lines),
+        "custom_quote": any(item["price_kind"] == "quote" for item in lines),
+        "starting_price": any(item["price_kind"] == "from" for item in lines),
+    }
+
+
+def proposal_scope(quote, description=""):
+    lines = []
+    if quote.get("path") in PATHS:
+        lines.append(PATHS[quote["path"]])
+    lines.extend(f'{item["name"]}: {item["scope"]}' for item in quote["items"])
+    if quote.get("custom_quote") and description.strip():
+        lines.append(f"Requested custom work: {description.strip()}")
+    return "\n".join(lines)
+
+
+def quote_estimate(quote):
+    one_time = quote["one_time_cents"] / 100
+    monthly = quote["monthly_cents"] / 100
+    prefix = "From " if quote.get("starting_price") else ""
+    lines = [f"Estimated priced scope: {prefix}${one_time:,.2f} one-time and ${monthly:,.2f}/month."]
+    if quote.get("custom_quote"):
+        lines.append("Custom scope requires a separate quote.")
+    return " ".join(lines)

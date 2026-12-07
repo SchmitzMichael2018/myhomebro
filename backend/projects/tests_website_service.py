@@ -81,15 +81,19 @@ class WebsiteServiceTests(TestCase):
         record = self.create(
             business_name="Fictional Cedar Kitchen", description="A fictional menu and website.",
             contact_details="hello@example.test",
-            quote_items=["multi-page", "menu-entry", "care", "custom-ordering"],
+            quote_items=["multi-page", "menu-entry", "action-tracking", "analytics", "static-menu", "ordering-link", "care", "custom-ordering"],
             quote_snapshot={"one_time_cents": 1}, quoted_price_cents=1,
         )
         saved = record["quote_snapshot"]
-        self.assertEqual((saved["one_time_cents"], saved["monthly_cents"]), (107000, 4900))
+        self.assertEqual((saved["one_time_cents"], saved["monthly_cents"]), (115000, 4900))
         self.assertTrue(saved["custom_quote"])
         self.assertIsNone(record["quoted_price_cents"])
         url = f'{self.base}{record["id"]}/'
-        self.assertEqual(self.client.post(url + "submit/").status_code, 200)
+        with patch("projects.views.website_service.queue_website_notification") as notify:
+            self.assertEqual(self.client.post(url + "submit/").status_code, 200)
+            self.assertEqual(self.client.post(url + "submit/").status_code, 200)
+        self.assertEqual([call.args[1] for call in notify.call_args_list],
+                         ["project_submitted", "submission_confirmed"])
         self.assertEqual(self.client.patch(url, {"quote_items": []}, format="json").status_code, 400)
         self.client.force_authenticate(self.other)
         self.assertEqual(self.client.get(url).status_code, 404)
@@ -102,8 +106,10 @@ class WebsiteServiceTests(TestCase):
         model_admin = WebsiteServiceProjectAdmin(WebsiteServiceProject, AdminSite())
         form = model_admin.get_form(request, project, change=True)(instance=project)
         scope = form.initial["proposal_deliverables"]
-        self.assertIn("Initial menu entry", scope)
-        self.assertIn("Custom quote", scope)
+        self.assertIn("Menu data entry", scope)
+        self.assertIn("Requested custom work: A fictional menu and website.", scope)
+        self.assertNotIn("$", scope)
+        self.assertNotIn("estimate", scope.lower())
         self.assertIsNone(form.initial["quoted_price_cents"])
         project.refresh_from_db()
         self.assertFalse(project.proposal_deliverables)
@@ -150,6 +156,20 @@ class WebsiteServiceTests(TestCase):
         response = self.client.patch(url, {"description": "Updated fictional brief."}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["quote_snapshot"], legacy)
+
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True)
+    def test_standalone_from_quote_and_optional_subscription(self):
+        record = self.create(quote_path="improve", current_website="https://example.test/",
+                             quote_items=["hosted-checkout", "custom-ordering"])
+        quote = record["quote_snapshot"]
+        self.assertEqual((quote["path"], quote["one_time_cents"], quote["monthly_cents"]), ("improve", 25000, 0))
+        self.assertTrue(quote["starting_price"])
+        self.assertTrue(quote["custom_quote"])
+        self.assertIsNone(next(item for item in quote["items"] if item["id"] == "custom-ordering")["one_time_cents"])
+        for configured, expected in [(False, 17500), (True, 8000)]:
+            tracking = self.create(existing_analytics=configured, quote_items=["action-tracking", "care"])
+            self.assertEqual((tracking["quote_snapshot"]["one_time_cents"], tracking["quote_snapshot"]["monthly_cents"]),
+                             (expected, 4900))
 
     @override_settings(WEBSITE_QUOTE_CART_ENABLED=False)
     def test_catalog_and_selection_are_disabled_by_default(self):

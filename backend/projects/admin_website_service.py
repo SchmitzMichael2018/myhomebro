@@ -12,7 +12,7 @@ from django.utils.html import format_html
 
 from .models_website_service import WebsiteServiceEvent, WebsiteServiceMaterial, WebsiteServiceProject, WebsiteServiceRequest
 from .services.website_service import expire_checkout_for_revision, queue_website_notification
-from .services.website_quote import proposal_scope
+from .services.website_quote import proposal_scope, quote_estimate
 
 
 PROPOSAL_FIELDS = ("proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents")
@@ -108,10 +108,11 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
     def quote_cart_handoff(self, obj):
         if not obj or not obj.quote_snapshot:
             return "No quote cart was saved."
-        scope = proposal_scope(obj.quote_snapshot)
+        scope = proposal_scope(obj.quote_snapshot, obj.description)
+        estimate = quote_estimate(obj.quote_snapshot)
         if self.can_prefill_quote(obj):
-            return format_html('<div><pre>{}</pre><a href="?quote_preview=1">Prefill proposal scope for review</a></div>', scope)
-        return format_html("<pre>{}</pre>", scope)
+            return format_html('<div><p>{}</p><pre>{}</pre><a href="?quote_preview=1">Prefill proposal scope for review</a></div>', estimate, scope)
+        return format_html("<p>{}</p><pre>{}</pre>", estimate, scope)
 
     def get_form(self, request, obj=None, change=False, **kwargs):
         form = super().get_form(request, obj, change, **kwargs)
@@ -121,7 +122,7 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
         class QuotePreviewForm(form):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
-                self.initial["proposal_deliverables"] = proposal_scope(obj.quote_snapshot)
+                self.initial["proposal_deliverables"] = proposal_scope(obj.quote_snapshot, obj.description)
 
         return QuotePreviewForm
 

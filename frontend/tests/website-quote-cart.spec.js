@@ -7,14 +7,14 @@ for (const priorProject of [false, true]) {
     const catalog = [
       {
         id: 'multi-page',
-        name: 'Multi-page website',
+        name: 'Standard',
         scope: 'Up to four pages',
         one_time_cents: 95000,
         monthly_cents: 0,
       },
       {
         id: 'custom-ordering',
-        name: 'Custom ordering',
+        name: 'Custom work',
         scope: 'By quote',
         one_time_cents: null,
         monthly_cents: null,
@@ -63,10 +63,10 @@ for (const priorProject of [false, true]) {
         : '/webdesign/dashboard?template=restaurant-food'
     );
     const packageOption = page.getByRole('checkbox', {
-      name: /Multi-page website/,
+      name: /Standard/,
     });
     const customOption = page.getByRole('checkbox', {
-      name: /Custom ordering/,
+      name: /Custom work/,
     });
     await packageOption.click();
     await expect(packageOption).toBeChecked();
@@ -89,10 +89,10 @@ for (const priorProject of [false, true]) {
     );
     await page.goto(next);
     await expect(
-      page.getByRole('checkbox', { name: /Multi-page website/ })
+      page.getByRole('checkbox', { name: /Standard/ })
     ).toBeChecked();
     await expect(
-      page.getByRole('checkbox', { name: /Custom ordering/ })
+      page.getByRole('checkbox', { name: /Custom work/ })
     ).toBeChecked();
     await expect(page.getByLabel('Business name', { exact: true })).toBeEmpty();
     if (priorProject)
@@ -104,7 +104,7 @@ for (const priorProject of [false, true]) {
       .fill('Fictional Cedar Kitchen');
     await page.getByTestId('website-save-brief').click();
     await expect(
-      page.getByRole('button', { name: 'Request my quote' })
+      page.getByRole('button', { name: 'Request a quote' })
     ).toBeVisible();
   });
 }

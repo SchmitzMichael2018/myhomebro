@@ -57,8 +57,10 @@ class RequestSerializer(serializers.ModelSerializer):
 
 class ProjectSerializer(serializers.ModelSerializer):
     quote_items = serializers.ListField(
-        child=serializers.CharField(max_length=40), max_length=8, required=False, write_only=True,
+        child=serializers.CharField(max_length=40), max_length=20, required=False, write_only=True,
     )
+    quote_path = serializers.ChoiceField(choices=['build', 'improve'], required=False, write_only=True)
+    existing_analytics = serializers.BooleanField(required=False, write_only=True)
     quote_snapshot = serializers.JSONField(read_only=True)
     materials = MaterialSerializer(many=True, read_only=True)
     requests = RequestSerializer(many=True, read_only=True)
@@ -71,27 +73,34 @@ class ProjectSerializer(serializers.ModelSerializer):
         fields = ["id", "business_name", "business_type", "template_id", "current_website", "description", "services", "contact_details", "design_notes", "status", "status_label", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at", "materials", "requests"]
         read_only_fields = ["id", "status", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at"]
 
-        fields += ["quote_items", "quote_snapshot"]
+        fields += ["quote_items", "quote_path", "existing_analytics", "quote_snapshot"]
 
     def validate(self, attrs):
+        path = attrs.pop("quote_path", None)
+        existing_analytics = attrs.pop("existing_analytics", None)
         if "quote_items" not in attrs:
+            if path is not None or existing_analytics is not None:
+                raise serializers.ValidationError({"quote_items": "Include your services when updating quote preferences."})
             if self.instance and self.instance.quote_snapshot and attrs.get("business_type", self.instance.business_type) != self.instance.business_type:
                 raise serializers.ValidationError({"quote_items": "Review your quote selections before changing business type."})
             return attrs
         if not settings.WEBSITE_QUOTE_CART_ENABLED:
-            raise serializers.ValidationError({"quote_items": "The sample quote cart is disabled."})
+            raise serializers.ValidationError({"quote_items": "The quote cart is disabled."})
         if self.instance and (self.instance.status != "brief" or self.instance.proposal_sent_at or self.instance.paid_at):
             raise serializers.ValidationError({"quote_items": "Quote selections are locked after review begins."})
         business_type = attrs.get("business_type", self.instance.business_type if self.instance else "contractor")
         selected = attrs.pop("quote_items")
         try:
             existing = self.instance.quote_snapshot if self.instance else {}
-            existing_ids = {item["id"] for item in existing.get("items", [])}
-            if (existing and business_type == self.instance.business_type
+            existing_ids = set(existing.get("selected_ids", [item["id"] for item in existing.get("items", [])]))
+            same_options = ((path is None or path == existing.get("path"))
+                            and (existing_analytics is None or existing_analytics == existing.get("existing_analytics")))
+            if (existing and same_options and business_type == self.instance.business_type
                     and len(selected) == len(existing_ids) and set(selected) == existing_ids):
                 attrs["quote_snapshot"] = existing
             else:
-                attrs["quote_snapshot"] = snapshot(selected, business_type)
+                attrs["quote_snapshot"] = snapshot(selected, business_type, path or existing.get('path', 'build'),
+                                                      existing.get('existing_analytics', False) if existing_analytics is None else existing_analytics)
         except ValueError as error:
             raise serializers.ValidationError({"quote_items": str(error)}) from error
         return attrs
@@ -147,6 +156,8 @@ class WebsiteServiceProjectViewSet(ModelViewSet):
             if project.status == "brief":
                 if not project.description.strip() or not project.contact_details.strip():
                     raise serializers.ValidationError({"detail": "Add your website goals and public business contact information before submitting."})
+                if project.quote_snapshot.get("path") == "improve" and not project.current_website:
+                    raise serializers.ValidationError({"detail": "Add the address of your existing website before submitting."})
                 project.status = "review"
                 project.save(update_fields=["status", "updated_at"])
                 queue_website_notification(project, "project_submitted", "New website project submitted", "A customer submitted a website brief for review.", "staff")

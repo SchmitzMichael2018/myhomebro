@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import api from '../api';
 import logo from '../assets/myhomebro_logo.png';
 import './WebDesignPage.css';
 import './WebDesignGallery.css';
@@ -77,6 +78,14 @@ export default function WebDesignPage() {
   const initialTemplate = findWebsiteTemplate(typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('template'));
   const [selectedTemplate,setSelectedTemplate] = useState(initialTemplate?.id || '');
   const [business,setBusiness] = useState(initialTemplate?.type || 'Contractor');
+  const [quotePathsEnabled, setQuotePathsEnabled] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.get('/projects/website-service-projects/quote_catalog/')
+      .then(({ data }) => { if (active) setQuotePathsEnabled(data.enabled === true); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   useEffect(()=>{if(window.location.hash === '#quote') document.getElementById('quote')?.scrollIntoView();},[]);
 
   return h('div', { className: 'wd-page', 'data-testid': 'webdesign-page' },
@@ -104,6 +113,9 @@ export default function WebDesignPage() {
         h('div', { className: 'wd-credit-notes' }, h('h3', null, 'Two ways to connect with MyHomeBro'), h('p', null, h('strong', null, 'Referral rewards'), h('br'), 'Share your referral QR code or link under the applicable MyHomeBro referral program.'), h('p', null, h('strong', null, 'Proposed website credits'), h('br'), 'Earn toward your development cost through eligible platform activity. Separate from referral rewards.'), h('p', { className: 'wd-small' }, 'Website credits are not yet available. Amounts, eligibility, limits, redemption, and treatment of maintenance fees must be finalized before enrollment. No credit or reimbursement is guaranteed.')))),
       h('section', { className: 'wd-container wd-care' }, h('div', null, h('p', { className: 'wd-eyebrow' }, 'AFTER LAUNCH'), h('h2', null, 'You run your business.', h('br'), 'We can look after the website.')), h('div', null, h('p', null, 'Choose a one-time build with website access at launch, or ask about ongoing maintenance for content updates, website checks, and hosting management.'), h('p', { className: 'wd-small' }, 'Maintenance scope, response times, domain renewals, hosting costs, and third-party charges are agreed separately. Custom ordering, booking systems, and advanced features are quoted individually.'))),
       h('section', { id: 'quote', className: 'wd-container wd-section wd-quote' }, h('div', null, h('p', { className: 'wd-eyebrow' }, 'LET’S TALK ABOUT YOUR WEBSITE'), h('h2', null, 'A fresh start.', h('br'), 'Or a better next step.'), h('p', { className: 'wd-lead' }, 'Tell us what you have in mind. We’ll help identify the right starting point and scope.'), h('p', { className: 'wd-small' }, 'Prefer to talk? ', h('a', { href: 'tel:+14846648861' }, '(484) 664-8861')), h('a', { className: 'wd-text-link', href: `mailto:${EMAIL}` }, EMAIL)), h('div', { className: 'wd-intake' },
+        quotePathsEnabled && h('div', { className: 'wd-actions' },
+          h(Link, { className: 'wd-button', to: '/webdesign/dashboard?quote-path=build' }, 'Build a website'),
+          h(Link, { className: 'wd-text-link', to: '/webdesign/dashboard?quote-path=improve' }, 'Improve my existing site')),
         h('h3', null, 'Start your website request'),
         h('p', null, 'Sign in or create a MyHomeBro account to save your request, share files, and review your proposal when it’s ready.'),
         h(Link, { className: 'wd-button', to: briefPath(selectedTemplate) }, 'Start a free website request'),

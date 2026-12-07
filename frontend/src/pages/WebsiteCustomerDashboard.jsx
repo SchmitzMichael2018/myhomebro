@@ -42,29 +42,45 @@ export default function WebsiteCustomerDashboard() {
     return () => { active = false; };
   }, []);
   const params = new URLSearchParams(location.search);
-  const selected = params.getAll('quote').filter(id => catalog.some(item => item.id === id));
+  const requestedIds = params.getAll('quote');
+  const selected = [...new Set(requestedIds)].filter(id => catalog.some(item => item.id === id));
+  const path = params.get('quote-path');
+  const explicitProject = params.get('project');
+  const newQuote = catalog.length > 0 && !explicitProject
+    && (selected.length > 0 || (!requestedIds.length && ['build', 'improve'].includes(path)));
+  const updateQuoteParam = (key, value) => {
+    params.set(key, value);
+    navigate({ search: params.toString() }, { replace: true });
+  };
   const updateGuestCart = ids => {
     params.delete('quote');
+    if (!params.has('quote-path')) params.set('quote-path', 'build');
     ids.forEach(id => params.append('quote', id));
     navigate({ search: params.toString() }, { replace: true });
   };
   if (!getAccessToken()) return h('div', { className: 'wcd-login' },
     h('div', { className: 'wcd-login-note' }, h(Link, { to: '/webdesign' }, '← Web design'), h('strong', null, 'Your website dashboard'), h('span', null, 'Use your existing MyHomeBro account. New here? ', h(Link, { to: `/register?role=customer&next=${encodeURIComponent(location.pathname + location.search)}` }, 'Create an account'))),
-    catalog.length > 0 && h(WebsiteQuoteCart, { items: catalog, selected, onChange: updateGuestCart }),
+    catalog.length > 0 && h(WebsiteQuoteCart, { items: catalog, selected, onChange: updateGuestCart, path: path === 'improve' ? 'improve' : 'build',
+      onPathChange: value => updateQuoteParam('quote-path', value), existingAnalytics: params.get('analytics') === 'yes',
+      onAnalyticsChange: value => updateQuoteParam('analytics', value ? 'yes' : 'no') }),
     h(LoginForm, { redirectTo: location.pathname + location.search }));
-  if (params.has('quote') && quoteCatalog === null) {
+  if ((params.has('quote') || params.has('quote-path')) && quoteCatalog === null) {
     return h('div', { role: 'status' }, 'Loading workspace…');
   }
-  return h(Workspace, { key: location.search, catalog, initialQuote: selected });
+  return h(Workspace, { key: location.search, catalog, initialQuote: newQuote ? selected : [], newQuote,
+    initialPath: newQuote && path === 'improve' ? 'improve' : 'build',
+    initialAnalytics: newQuote && params.get('analytics') === 'yes', explicitProject });
 }
 
-function Workspace({ catalog, initialQuote }) {
+function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalytics, explicitProject }) {
   const { search } = useLocation();
   const initialTemplate = findWebsiteTemplate(new URLSearchParams(search).get('template'));
   const [projects, setProjects] = useState([]);
   const [project, setProject] = useState(null);
   const [brief, setBrief] = useState(() => emptyBrief(initialTemplate));
   const [quoteItems, setQuoteItems] = useState(initialQuote);
+  const [quotePath, setQuotePath] = useState(initialPath);
+  const [existingAnalytics, setExistingAnalytics] = useState(initialAnalytics);
   const [quoteDirty, setQuoteDirty] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [menuDirty, setMenuDirty] = useState(false);
@@ -81,7 +97,8 @@ function Workspace({ catalog, initialQuote }) {
   function select(next) {
     if ((dirty || menuDirty) && !window.confirm('Leave without saving your website changes?')) return;
     setProject(next); setBrief(next ? Object.fromEntries(Object.keys(emptyBrief()).map(key => [key, next[key] || ''])) : emptyBrief(initialTemplate));
-    setQuoteItems(next?.quote_snapshot?.items?.map(item => item.id) || []);
+    setQuoteItems(next?.quote_snapshot?.selected_ids || next?.quote_snapshot?.items?.map(item => item.id) || []);
+    setQuotePath(next?.quote_snapshot?.path || 'build'); setExistingAnalytics(Boolean(next?.quote_snapshot?.existing_analytics));
     setQuoteDirty(false);
     setDirty(false); setMenuDirty(false); setMessage(''); setFile(null); setUploadKey(key => key + 1); setAcceptedFingerprint(null); setError(''); setNotice('');
   }
@@ -92,7 +109,9 @@ function Workspace({ catalog, initialQuote }) {
       const { data } = await api.get(endpoint);
       const rows = Array.isArray(data) ? data : data.results || [];
       setProjects(rows);
-      if (rows.length && !initialTemplate && !initialQuote.length) select(rows[0]);
+      const requested = rows.find(row => String(row.id) === explicitProject);
+      if (requested) select(requested);
+      else if (rows.length && !initialTemplate && !newQuote) select(rows[0]);
     } catch (err) { setError(failure(err)); }
     finally { setLoading(false); }
   }
@@ -166,7 +185,7 @@ function Workspace({ catalog, initialQuote }) {
             project?.next_step && h('p', null, project.next_step),
             h('div', { className: 'wcd-actions' },
               reviewProposal && h('a', { className: 'wcd-primary', href: '#wcd-proposal' }, 'Go to proposal'),
-              !reviewProposal && project?.status === 'brief' && h('button', { className: 'wcd-primary', disabled: busy || dirty, onClick: () => run(async () => { const { data } = await api.post(`${endpoint}${project.id}/submit/`); receive(data); setNotice('Your website request was sent to MyHomeBro for review.'); }) }, project.quote_snapshot?.items?.length ? 'Request my quote' : 'Send request for review'),
+              !reviewProposal && project?.status === 'brief' && h('button', { className: 'wcd-primary', disabled: busy || dirty, onClick: () => run(async () => { const { data } = await api.post(`${endpoint}${project.id}/submit/`); receive(data); setNotice('Your website request was sent to MyHomeBro for review.'); }) }, project.quote_snapshot?.path || project.quote_snapshot?.items?.length ? 'Request a quote' : 'Send request for review'),
               !project && h('a', { href: '#wcd-brief', className: 'wcd-primary' }, 'Start your website request'),
               !proposalReady && project?.status === 'brief' && dirty && h('small', null, 'Save your changes before sending your request.')),
             !proposalReady && (!project || project.status === 'brief') && h('small', null, 'Saving or sending your request is free. You’ll review a proposal before payment.')),
@@ -175,7 +194,7 @@ function Workspace({ catalog, initialQuote }) {
             h('section', { className: 'wcd-card', id: 'wcd-brief' }, h('div', { className: 'wcd-card-heading' }, h('div', null, h('p', { className: 'wcd-eyebrow' }, '01 / THE FOUNDATION'), h('h2', null, 'Your website request')), h('span', { className: 'wcd-muted' }, dirty ? 'Unsaved changes' : project ? 'Saved' : 'Not saved yet')),
               h('form', { onSubmit: event => { event.preventDefault(); run(async () => {
                 const saveQuote = quoteEditable && (!project || quoteDirty || brief.business_type !== project.business_type);
-                const payload = saveQuote ? { ...brief, quote_items: quoteItems.filter(id => catalog.some(item => item.id === id)) } : brief;
+                const payload = saveQuote ? { ...brief, quote_items: quoteItems.filter(id => catalog.some(item => item.id === id && (!item.restaurant || brief.business_type === 'restaurant'))), quote_path: quotePath, existing_analytics: existingAnalytics } : brief;
                 const { data } = project ? await api.patch(`${endpoint}${project.id}/`, payload) : await api.post(endpoint, payload);
                 receive(data); setDirty(false); setQuoteDirty(false); setNotice('Your website request was saved.');
               }); } }, h('fieldset', { disabled: busy, className: 'wcd-fields' },
@@ -187,7 +206,9 @@ function Workspace({ catalog, initialQuote }) {
                 field('Services, menu, or business description', 'services', { rows: 4, wide: true, placeholder: 'Services and service areas, or menu items, hours, and location.' }),
                 field('Public business contact information', 'contact_details', { rows: 3, wide: true, maxLength: 3000, placeholder: 'The business phone, email, address, and social links you want shown on your website.' }),
                 field('Look, feel, and other requests', 'design_notes', { rows: 3, wide: true, placeholder: 'Colors, reference websites, features, timing, budget, and maintenance preferences. Please do not share passwords.' }),
-                quoteEditable && h(WebsiteQuoteCart, { items: catalog, selected: quoteItems, onChange: ids => { setQuoteItems(ids); setQuoteDirty(true); setDirty(true); } }),
+                quoteEditable && h(WebsiteQuoteCart, { items: catalog, selected: quoteItems, path: quotePath, existingAnalytics, businessType: brief.business_type,
+                  onPathChange: value => { setQuotePath(value); setQuoteDirty(true); setDirty(true); },
+                  onAnalyticsChange: value => { setExistingAnalytics(value); setQuoteDirty(true); setDirty(true); }, onChange: ids => { setQuoteItems(ids); setQuoteDirty(true); setDirty(true); } }),
                 h('div', { className: 'wcd-wide wcd-actions' }, h('button', { className: 'wcd-primary', type: 'submit', 'data-testid': 'website-save-brief' }, busy ? 'Saving…' : project ? 'Save changes' : 'Save request'), template && h('a', { href: websiteTemplateDemoUrl(template.id), target: '_blank', rel: 'noopener noreferrer' }, 'View design demo ↗'))))),
             h('aside', { className: 'wcd-right' },
               h('section', { className: 'wcd-card' }, h('p', { className: 'wcd-eyebrow' }, 'YOUR WEBSITE'), h('h2', null, 'Preview & launch'),
