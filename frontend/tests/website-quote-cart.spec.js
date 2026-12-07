@@ -139,7 +139,7 @@ for (const includeCare of [false, true]) {
     const selected = ['multi-page', 'menu-entry', 'action-tracking', ...(includeCare ? ['care'] : [])];
     const prior = { id: 17, business_name: 'Existing draft', status: 'brief' };
     const subtotal = page.getByText(/Estimated one-time subtotal/);
-    const businessType = page.getByLabel('Business type', { exact: true });
+    const businessType = page.getByRole('combobox', { name: 'Business type', exact: true });
     const menuEntry = page.getByRole('checkbox', { name: /Menu data entry/ });
     const monthly = includeCare ? '$49.00/month' : '$0.00/month';
     let finishLoading;
@@ -196,7 +196,7 @@ for (const includeCare of [false, true]) {
     expect(created).toBe(1);
 
     await businessType.selectOption('contractor');
-    await expect(page.getByRole('status')).toContainText('Removed Menu data entry for this business type.');
+    await expect(page.getByRole('status').filter({ hasText: 'Removed Menu data entry for this business type.' })).toBeVisible();
     await expect(menuEntry).toHaveCount(0);
     await expect(subtotal).toContainText('$1,030.00');
     await expect(subtotal).toContainText(monthly);
