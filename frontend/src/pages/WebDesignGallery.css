@@ -162,3 +162,12 @@
 @media (max-width: 640px) {
   .wd-package-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.wd-page #templates.wd-section { padding-block-end: 64px; }
+.wd-page #packages.wd-section { padding-block: 64px; }
+.wd-page #process.wd-section { padding-block-start: 64px; }
+@media (max-width: 640px) {
+  .wd-page #templates.wd-section { padding-block-end: 41px; }
+  .wd-page #packages.wd-section { padding-block: 41px; }
+  .wd-page #process.wd-section { padding-block-start: 41px; }
+}
