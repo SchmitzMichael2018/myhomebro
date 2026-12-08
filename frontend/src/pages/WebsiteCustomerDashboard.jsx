@@ -89,7 +89,7 @@ export default function WebsiteCustomerDashboard() {
     navigate({ search: params.toString() }, { replace: true });
   };
   if (!getAccessToken()) return h('div', { className: 'wcd-login' },
-    h('div', { className: 'wcd-login-note' }, h(Link, { to: '/webdesign' }, '← Web design'), h('strong', null, 'Your website dashboard'), h('span', null, 'Use your existing MyHomeBro account. New here? ', h(Link, { to: `/register?role=customer&next=${encodeURIComponent(location.pathname + location.search)}` }, 'Create an account'))),
+    h('div', { className: 'wcd-login-note' }, h(Link, { to: '/webdesign' }, '← Web design'), h('strong', null, 'Your website dashboard'), h('span', null, 'Sign in or create a free account to save your selections and send your quote request for review. ', h(Link, { to: `/create-account?role=customer&next=${encodeURIComponent(location.pathname + location.search)}` }, 'Create an account'))),
     catalog.length > 0 && h(React.Fragment, null,
       h('label', null, 'Business type', h('select', { value: businessType, onChange: updateGuestBusinessType },
         h('option', { value: '', disabled: true }, 'Select a business type'), ...businessTypeOptions())),

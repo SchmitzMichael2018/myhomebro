@@ -4,7 +4,7 @@ import { CheckCircle2, Home, Lock, Mail, ShieldCheck } from 'lucide-react';
 
 import api, { extractApiErrorMessage, setTokens } from '../api';
 import logo from '../assets/myhomebro_logo.png';
-import { customerContinuationDestination } from '../lib/universalRegistration.js';
+import { customerContinuationDestination, websiteQuoteContinuation } from '../lib/universalRegistration.js';
 import TurnstileWidget from '../components/TurnstileWidget.jsx';
 import { TURNSTILE_CONFIGURED, TURNSTILE_STATE } from '../components/turnstileState.js';
 
@@ -75,6 +75,7 @@ export default function CustomerAccountOnboardingPage() {
   const accountLabel = isPropertyManager ? 'Property Manager' : 'Customer';
   const referralCode = (searchParams.get('ref') || '').trim().toUpperCase();
   const requestedNext = searchParams.get('next') || '';
+  const websiteQuote = !isPropertyManager && websiteQuoteContinuation(requestedNext);
 
   const [step, setStep] = useState(verifiedParam ? 'signin' : 'account');
   const [accountForm, setAccountForm] = useState({
@@ -214,6 +215,10 @@ export default function CustomerAccountOnboardingPage() {
       if (!access)
         throw new Error('Login succeeded but no token was returned.');
       setTokens(access, refresh || null, true);
+      if (websiteQuote) {
+        navigate(requestedNext);
+        return;
+      }
       const { data } = await api.get('/projects/customer-portal/account/');
       const token = data?.account?.portal_token || '';
       setPortalToken(token);
@@ -255,6 +260,10 @@ export default function CustomerAccountOnboardingPage() {
   };
 
   const openExistingPortal = () => {
+    if (websiteQuote) {
+      navigate(requestedNext);
+      return;
+    }
     const email = loginForm.email.trim().toLowerCase();
     const roleQuery = isPropertyManager ? '&role=property_manager' : '';
     navigate(
@@ -315,7 +324,7 @@ export default function CustomerAccountOnboardingPage() {
             </div>
           </Link>
           <Link
-            to="/portal"
+            to={websiteQuote ? requestedNext : "/portal"}
             className="rounded-xl border border-white/16 px-4 py-2 text-sm font-semibold text-sky-50 hover:bg-white/8"
           >
             Customer Log In
@@ -331,15 +340,17 @@ export default function CustomerAccountOnboardingPage() {
           </div>
           <div>
             <h1 className="text-4xl font-semibold leading-tight sm:text-5xl">
-              Create your {accountLabel} account.
+              {websiteQuote ? 'Create your website quote account.' : `Create your ${accountLabel} account.`}
             </h1>
             <p className="mt-5 max-w-xl text-lg leading-8 text-sky-50/76">
-              {isPropertyManager
+              {websiteQuote
+                ? 'Verify your email and mobile number to return to your selections and send your free website quote request for review.'
+                : isPropertyManager
                 ? 'Set up your property manager portal, add your first property, and keep maintenance, vendors, documents, and property history organized.'
                 : 'Set up your customer portal, add your first property, and keep documents, requests, estimates, and project updates organized when you need them.'}
             </p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          {!websiteQuote && <div className="grid gap-3 sm:grid-cols-2">
             {[
               [
                 'No project required',
@@ -368,7 +379,7 @@ export default function CustomerAccountOnboardingPage() {
                 </div>
               </div>
             ))}
-          </div>
+          </div>}
         </section>
 
         <section className="rounded-3xl border border-white/12 bg-slate-950/58 p-5 shadow-2xl shadow-slate-950/35 sm:p-6">
@@ -376,8 +387,7 @@ export default function CustomerAccountOnboardingPage() {
             {[
               'Create account',
               'Verify email',
-              'Add property',
-              'Dashboard',
+              ...(websiteQuote ? ['Return to your quote'] : ['Add property', 'Dashboard']),
             ].map((label, index) => (
               <StepBadge
                 key={label}
@@ -485,8 +495,9 @@ export default function CustomerAccountOnboardingPage() {
                 </div>
                 <p className="mt-3 text-sm leading-6 text-sky-50/76">
                   We sent a verification link to{' '}
-                  {accountForm.email || loginForm.email}. Verify your email,
-                  then sign in here to add your first property.
+                  {accountForm.email || loginForm.email}. {websiteQuote
+                    ? 'Verify your email to return to your website quote.'
+                    : 'Verify your email, then sign in here to add your first property.'}
                 </p>
               </div>
               <button
@@ -514,9 +525,9 @@ export default function CustomerAccountOnboardingPage() {
                   This email already has a MyHomeBro login.
                 </div>
                 <p className="mt-2">
-                  Open the Customer Portal and use your existing email and
-                  password. Your customer and contractor workspaces can share
-                  the same login.
+                  {websiteQuote
+                    ? 'Return to your quote and sign in with your existing email and password.'
+                    : 'Open the Customer Portal and use your existing email and password. Your customer and contractor workspaces can share the same login.'}
                 </p>
               </div>
               <button
@@ -525,7 +536,7 @@ export default function CustomerAccountOnboardingPage() {
                 onClick={openExistingPortal}
                 className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-3 font-semibold text-white shadow-lg shadow-blue-950/25 hover:from-blue-500 hover:to-indigo-500"
               >
-                Open Customer Portal Login
+                {websiteQuote ? 'Return to Quote Sign In' : 'Open Customer Portal Login'}
               </button>
               <button
                 type="button"
@@ -573,7 +584,7 @@ export default function CustomerAccountOnboardingPage() {
                 disabled={loading}
                 className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-3 font-semibold text-white shadow-lg shadow-blue-950/25 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-60"
               >
-                {loading ? 'Signing in...' : 'Continue to Property Setup'}
+                {loading ? 'Signing in...' : websiteQuote ? 'Return to Your Quote' : 'Continue to Property Setup'}
               </button>
             </form>
           ) : null}
