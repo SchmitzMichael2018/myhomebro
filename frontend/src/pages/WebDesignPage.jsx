@@ -61,6 +61,7 @@ const priceInDollars = new Intl.NumberFormat('en-US', {
 });
 const dollars = cents => priceInDollars.format(cents / 100);
 const catalogPrice = item => {
+  if (item.id === 'action-tracking') return dollars(item.upgrade_cents);
   if (item.monthly_cents) return dollars(item.monthly_cents) + '/month';
   if (item.one_time_cents == null) return 'By quote';
   return (item.price_kind === 'from' ? 'From ' : '') + dollars(item.one_time_cents);
@@ -92,7 +93,7 @@ function PriceList({ items }) {
               h('div', { key: item.id },
                 h('dt', null, item.name, h('strong', null, catalogPrice(item))),
                 h('dd', null, item.scope,
-                  item.id === 'action-tracking' && item.upgrade_cents != null && h('small', null, `${dollars(item.upgrade_cents)} upgrade when Basic Analytics is included or already set up.`)))))))));
+                  item.id === 'action-tracking' && h('small', null, 'Requires Basic Analytics, included with Standard or available separately if you need it set up.')))))))));
 }
 
 function QuoteForm({ business, setBusiness, selectedTemplate, setSelectedTemplate }) {
