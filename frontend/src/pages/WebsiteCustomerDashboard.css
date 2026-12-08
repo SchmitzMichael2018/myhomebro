@@ -202,3 +202,6 @@
 .wcd-login > .wcd-quote-cart legend { background: #fffefb; }
 .wcd-login > main { background: transparent; }
 .wcd-login > main > section { color: #203e34; }
+
+.wcd-login > label select { color: #203e34; }
+.wcd-login-note a { color: #b9d7ff; }
