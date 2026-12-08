@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { setTokens } from '../api';
 import logo from '../assets/myhomebro_logo.png';
-import { customerContinuationDestination } from '../lib/universalRegistration.js';
+import { customerContinuationDestination, websiteQuoteContinuation } from '../lib/universalRegistration.js';
 
 export default function AccountVerificationPage() {
   const [params] = useSearchParams();
@@ -36,6 +36,8 @@ export default function AccountVerificationPage() {
       if (data.access) setTokens(data.access, data.refresh || null, true);
       sessionStorage.removeItem('mhb-verification-session');
       if (data.role === 'contractor') return navigate(data.continuation || '/onboarding');
+      const quote = data.access && websiteQuoteContinuation(data.continuation);
+      if (quote) return navigate(quote);
       const portal = await api.get('/projects/customer-portal/account/');
       const token = portal.data?.account?.portal_token || '';
       return navigate(customerContinuationDestination(data.continuation, token) || `/portal/${encodeURIComponent(token)}`);

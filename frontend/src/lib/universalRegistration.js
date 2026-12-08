@@ -33,3 +33,7 @@ export function customerContinuationDestination(nextValue, portalToken) {
   }
   return next;
 }
+
+export function websiteQuoteContinuation(value) {
+  return typeof value === 'string' && /^\/webdesign\/dashboard(?:\?|$)/.test(value) ? value : '';
+}
