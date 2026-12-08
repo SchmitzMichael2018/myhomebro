@@ -189,3 +189,53 @@
 .wcd-menu-editor{margin-bottom:26px}.wcd-menu-heading{display:flex;gap:24px;justify-content:space-between;align-items:start}.wcd-menu-heading>div{max-width:65ch}.wcd-menu-heading h2{margin-bottom:10px}.wcd-menu-heading button{flex-shrink:0}.wcd-menu-status{display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:18px 0 24px;font-size:14px;color:var(--wc-muted)}.wcd-menu-fieldset{border:0;margin:0;padding:0;min-width:0}.wcd-menu-empty{padding:28px;border:1px dashed #b9c6b6;border-radius:10px;background:#f7f8f1}.wcd-menu-dishes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-bottom:24px}.wcd-menu-dish{border:1px solid var(--wc-line);border-radius:12px;background:#fff;padding:24px;min-width:0}.wcd-menu-dish-top{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:18px}.wcd-menu-dish h3{font:24px/1.3 Georgia,serif;margin:0;overflow-wrap:anywhere}.wcd-menu-order{display:flex;gap:6px}.wcd-menu-order button{width:42px;min-height:44px;border:1px solid #b9c6b6;border-radius:6px;background:#f7f8f1;color:#284f3b;font-size:20px}.wcd-menu-photo-area{margin:0 0 22px}.wcd-menu-photo,.wcd-menu-photo-empty{width:100%;height:180px;border-radius:8px;object-fit:cover}.wcd-menu-photo-empty{display:flex;align-items:center;justify-content:center;border:1px dashed #bac8b1;background:#f0f3e8;color:#58685f;font-size:14px}.wcd-menu-photo-picker{margin:14px 0 5px}.wcd-menu-photo-picker input{display:block;width:100%;max-width:100%;font-size:13px;margin-top:8px}.wcd .wcd-menu-options{display:flex;flex-wrap:wrap;gap:16px;margin:22px 0}.wcd .wcd-menu-options label{display:flex;align-items:center;gap:9px;font-size:14px}.wcd .wcd-menu-options input[type=checkbox]{display:inline-block;width:18px;height:18px;min-height:18px;margin:0;padding:0;accent-color:#234b3d}.wcd-menu-text-button,.wcd-menu-remove{background:transparent;border:0;text-decoration:underline;text-underline-offset:4px;min-height:44px;padding:5px 0;font-size:14px;color:#284f3b;cursor:pointer}.wcd-menu-remove{color:#8c3f2d}.wcd-menu-publish{display:flex;gap:24px;align-items:center;justify-content:space-between;background:#f3e6d1;border:1px solid #dcc6a4;border-radius:10px;padding:24px;margin-top:28px}.wcd-menu-publish>div:first-child{max-width:65ch}.wcd-menu-publish p{font-size:14px;margin:8px 0 0}.wcd-menu-publish .wcd-actions{flex-shrink:0;max-width:320px}.wcd-menu-connection{border-top:1px solid var(--wc-line);padding-top:18px;margin-top:15px}.wcd-menu-connection summary{cursor:pointer;font-size:14px;font-weight:600;min-height:44px}.wcd-menu-connection p{font-size:14px;max-width:75ch}.wcd-menu-connection input{font-size:13px!important}.wcd-menu-dish input[type=file]{overflow:hidden}
 @media(max-width:1200px){.wcd-menu-dishes{grid-template-columns:minmax(0,1fr)}.wcd-menu-publish{align-items:start;flex-direction:column}.wcd-menu-publish .wcd-actions{max-width:none}}
 @media(max-width:760px){.wcd-menu-heading{flex-direction:column;gap:8px}.wcd-menu-dish{padding:19px}.wcd-menu-dish .wcd-fields{grid-template-columns:minmax(0,1fr)}.wcd-menu-publish{padding:20px}.wcd-menu-photo,.wcd-menu-photo-empty{height:160px}}
+
+/* Carry the signup background into the existing quote and workspace. */
+.wcd { --wc-paper: #edf4fc; --wc-forest: #0b254b; }
+.wcd-login {
+  background: radial-gradient(ellipse at 30% 0%, #245391 0, transparent 34rem),
+    linear-gradient(150deg, #020617, #082044 55%, #0f172a);
+  color: #eff6ff;
+}
+.wcd-login-note { background: #091d3a; }
+.wcd-login > .wcd-quote-cart { background: #fffefb; color: #203e34; }
+.wcd-login > .wcd-quote-cart legend { background: #fffefb; }
+.wcd-login > main { background: transparent; }
+.wcd-login > main > section { color: #203e34; }
+
+.wcd-login > label select { color: #203e34; }
+.wcd-login-note a { color: #b9d7ff; }
+
+.wcd, .wcd-login { background: var(--website-quote-bg); }
+.wcd-header, .wcd-login-note {
+  background: var(--website-quote-header);
+  color: var(--website-quote-text);
+  border-bottom: 1px solid #ffffff26;
+}
+.wcd-sidebar { background: var(--website-quote-panel); }
+.wcd-main > .wcd-title, .wcd-main > .wcd-progress li { color: var(--website-quote-text); }
+.wcd-title .wcd-eyebrow, .wcd-title p:not(.wcd-eyebrow) { color: var(--website-quote-muted); }
+.wcd-progress li[aria-current="step"] { color: var(--website-quote-gold); }
+.wcd-progress li.reached { border-color: #7eacf0; }
+.wcd-card { border-radius: 1.5rem; border-color: var(--website-quote-outline); }
+.wcd :focus-visible, .wcd-login :focus-visible { outline: 2px solid var(--website-quote-gold); outline-offset: 3px; }
+.wcd-login > .wcd-quote-cart, .wcd-login > main > section {
+  background: var(--website-quote-panel);
+  color: var(--website-quote-text);
+  border-color: var(--website-quote-outline);
+  border-radius: 1.5rem;
+}
+.wcd-login > .wcd-quote-cart legend { background: var(--website-quote-panel); }
+.wcd-login > label select, .wcd-login > .wcd-quote-cart select,
+.wcd-login > main input:not([type=checkbox]) {
+  background: var(--website-quote-field);
+  color: var(--website-quote-text);
+  border: 1px solid var(--website-quote-outline);
+  border-radius: .75rem;
+}
+.wcd-login > main input:not([type=checkbox])::placeholder { color: var(--website-quote-muted); }
+.wcd-login > main h1, .wcd-login > main label { color: var(--website-quote-text); }
+.wcd-login > main p { color: var(--website-quote-muted); }
+.wcd-login > main a { color: #b9d7ff; }
+.wcd-login form button[type=submit] { background: #1d4ed8; border-radius: .75rem; }
+.wcd-login form button[type=submit]:hover { background: #1e40af; }

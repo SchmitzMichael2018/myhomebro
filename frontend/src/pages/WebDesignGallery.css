@@ -1,6 +1,6 @@
 .wd-gallery-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
 }
 .wd-gallery-card {
@@ -9,7 +9,7 @@
   overflow: hidden;
   border: 1px solid #d4dbd0;
   border-radius: 14px;
-  background: #fff;
+  background: #f8f4e8;
 }
 .wd-template-image {
   position: relative;
@@ -78,22 +78,21 @@
 .wd-gallery-card-copy .wd-text-link { margin-top: auto; }
 .wd-journey {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
-  padding-inline-start: 24px;
+  padding: 0;
+  list-style: none;
 }
-.wd-journey li { padding: 8px 12px 0 4px; }
-.wd-journey li::marker { font-weight: 700; }
 .wd-journey h3 { margin: 0 0 8px; font-size: 18px; }
 .wd-journey p { margin: 0; color: var(--wd-muted); }
-.wd-intake { padding: clamp(20px, 4vw, 36px); background: #fff; border: 1px solid #d4dbd0; border-radius: 14px; }
+.wd-intake { padding: clamp(20px, 4vw, 36px); background: #f8f4e8; border: 1px solid #d4dbd0; border-radius: 14px; }
 .wd-intake h3 { margin-top: 0; }
 .wd-intake details { margin-top: 22px; border-top: 1px solid #d4dbd0; padding-top: 14px; }
 .wd-intake summary { cursor: pointer; font-weight: 600; }
 .wd-intake .wd-quote-form { margin-top: 16px; padding: 0; border: 0; box-shadow: none; }
 @media (max-width: 1050px) {
   .wd-gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .wd-journey { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wd-journey { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
   .wd-page .wd-header nav > .wd-dashboard-link { display: block; font-size: 11px; }
@@ -102,4 +101,73 @@
 @media (max-width: 640px) {
   .wd-gallery-grid, .wd-journey { grid-template-columns: minmax(0, 1fr); }
   .wd-template-image, .wd-hero-preview .wd-template-image { min-height: 230px; }
+}
+
+/* Recolor the existing landing canvas; preserve the original components. */
+.wd-page {
+  --wd-muted: #c2d5ed;
+  background: radial-gradient(ellipse at 30% 0%, #245391 0, transparent 34rem),
+    linear-gradient(150deg, #020617, #082044 55%, #0f172a);
+  color: #eff6ff;
+}
+.wd-page .wd-benefits, .wd-page .wd-credit { background: #0a2448; }
+.wd-page .wd-gallery-card, .wd-page .wd-intake, .wd-page .wd-quote-form, .wd-page .wd-skip {
+  --wd-muted: #526264;
+  color: #172c30;
+}
+.wd-page .wd-template-tabs .wd-active, .wd-page .wd-steps article > span {
+  color: #eff6ff;
+}
+
+.wd-page { background: var(--website-quote-bg); }
+.wd-page .wd-header { background: var(--website-quote-header); border-bottom: 1px solid #ffffff26; }
+.wd-page .wd-header .wd-button, .wd-page .wd-actions .wd-button {
+  background: var(--website-quote-field);
+  border-color: var(--website-quote-outline);
+  border-radius: .75rem;
+}
+.wd-page .wd-header .wd-button:hover, .wd-page .wd-actions .wd-button:hover { background: #183b69; }
+.wd-page .wd-gallery-card, .wd-page .wd-intake { border-radius: 1.5rem; }
+
+.wd-page .wd-gallery-card .wd-template-image { color: #fff; }
+.wd-more-designs { margin-top: 20px; }
+.wd-more-designs summary {
+  width: fit-content;
+  padding: 10px 16px;
+  border: 1px solid var(--website-quote-outline);
+  border-radius: .75rem;
+  cursor: pointer;
+}
+.wd-more-designs[open] .wd-gallery-grid { margin-top: 20px; }
+.wd-package-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.wd-page .wd-light-card {
+  --wd-muted: #526264;
+  padding: 20px;
+  border: 1px solid #d4dbd0;
+  border-radius: 14px;
+  background: #f8f4e8;
+  color: #172c30;
+}
+.wd-package-grid p { margin-top: 8px; }
+.wd-price-group { margin: 24px 0; }
+.wd-price-list { margin: 10px 0 0; }
+.wd-price-list > div + div { border-top: 1px solid #d4dbd0; padding-top: 12px; margin-top: 12px; }
+.wd-price-list dt { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font-weight: 700; }
+.wd-price-list dd { margin: 4px 0 0; color: var(--wd-muted); }
+.wd-price-list small { display: block; margin-top: 4px; }
+@media (max-width: 640px) {
+  .wd-package-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.wd-page #templates.wd-section { padding-block-end: 64px; }
+.wd-page #packages.wd-section { padding-block: 64px; }
+.wd-page #process.wd-section { padding-block-start: 64px; }
+@media (max-width: 640px) {
+  .wd-page #templates.wd-section { padding-block-end: 41px; }
+  .wd-page #packages.wd-section { padding-block: 41px; }
+  .wd-page #process.wd-section { padding-block-start: 41px; }
 }

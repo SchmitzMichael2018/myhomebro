@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api, { setTokens } from '../api';
 import logo from '../assets/myhomebro_logo.png';
+import WebsiteQuoteBrand from '../components/WebsiteQuoteBrand.jsx';
 import { customerContinuationDestination, websiteQuoteContinuation } from '../lib/universalRegistration.js';
 
 export default function AccountVerificationPage() {
@@ -51,9 +52,12 @@ export default function AccountVerificationPage() {
     finally { setBusy(false); }
   };
 
-  return <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-white">
+  const websiteQuote = state?.role === 'customer' && websiteQuoteContinuation(state.continuation);
+  return <main className={`flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-white${websiteQuote ? ' website-quote-verification' : ''}`}>
     <section className="w-full max-w-lg rounded-3xl border border-white/15 bg-slate-900 p-7 shadow-2xl" data-testid="account-verification-page">
-      <Link to="/" className="flex items-center gap-3"><img src={logo} alt="MyHomeBro" className="h-11 w-11 rounded-xl" /><strong>MyHomeBro</strong></Link>
+      {websiteQuote ? <WebsiteQuoteBrand /> : (
+        <Link to="/" className="flex items-center gap-3"><img src={logo} alt="MyHomeBro" className="h-11 w-11 rounded-xl" /><strong>MyHomeBro</strong></Link>
+      )}
       <h1 className="mt-7 text-3xl font-bold">Finish setting up your account</h1>
       <div className="mt-6 space-y-3 rounded-2xl bg-slate-950/60 p-5">
         <p>Email: <strong>{state?.email_verified ? 'Verified' : 'Not verified'}</strong></p>
