@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from projects.models_website_service import WebsiteServiceEvent, WebsiteServiceProject
 from projects.services.invites_delivery import send_postmark_email
+from projects.services.website_proposal_pricing import website_receipt
 from projects.services.sms_service import normalize_phone_to_e164, send_compliant_sms
 
 log = logging.getLogger(__name__)
@@ -127,6 +128,8 @@ def proposal_fingerprint(project):
         "refund_terms": project.refund_terms,
         "proposal_sent_at": project.proposal_sent_at.isoformat() if project.proposal_sent_at else "",
     }
+    if project.proposal_pricing:
+        payload["pricing"] = project.proposal_pricing
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -204,6 +207,7 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
         if not current.has_complete_proposal or not current.proposal_sent_at or accepted_fingerprint != fingerprint:
             raise ProposalChanged()
         checkout_price_cents = current.quoted_price_cents
+        checkout_pricing = current.proposal_pricing
         checkout_business_name = current.business_name
         checkout_customer_email = str(getattr(current.owner, "email", "") or "") or None
         reusable_session_id = ""
@@ -244,6 +248,17 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
             current.save(update_fields=["stripe_checkout_session_id", "checkout_proposal_fingerprint", "checkout_attempt_token", "checkout_attempt_started_at", "updated_at"])
 
     base = str(getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
+    if checkout_pricing:
+        lines = [
+            (item["name"], item["amount_cents"])
+            for item in checkout_pricing["items"] if item["amount_cents"]
+        ]
+        if checkout_pricing["tax_cents"]:
+            lines.append(("Sales tax", checkout_pricing["tax_cents"]))
+        if sum(amount for _, amount in lines) != checkout_price_cents:
+            raise ProposalChanged()
+    else:
+        lines = [(f"Website design — {checkout_business_name}", checkout_price_cents)]
     session = stripe.checkout.Session.create(
         mode="payment",
         payment_method_types=["card"],
@@ -252,10 +267,10 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
             "quantity": 1,
             "price_data": {
                 "currency": WEBSITE_SERVICE_CURRENCY,
-                "unit_amount": checkout_price_cents,
-                "product_data": {"name": f"Website design — {checkout_business_name}"},
+                "unit_amount": amount,
+                "product_data": {"name": name},
             },
-        }],
+        } for name, amount in lines],
         metadata={"kind": "website_service", "website_service_project_id": str(project.pk), "proposal_fingerprint": fingerprint, "checkout_attempt_token": attempt_token},
         payment_intent_data={"metadata": {"kind": "website_service", "website_service_project_id": str(project.pk), "proposal_fingerprint": fingerprint, "checkout_attempt_token": attempt_token}},
         success_url=f"{base}/webdesign/dashboard?checkout=success&project={project.pk}",
@@ -276,8 +291,9 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
             current.checkout_attempt_token = ""
             current.checkout_attempt_started_at = None
             current.terms_accepted_at = timezone.now()
+            current.accepted_pricing = checkout_pricing
             current.payment_status = "checkout"
-            current.save(update_fields=["stripe_checkout_session_id", "checkout_proposal_fingerprint", "checkout_attempt_token", "checkout_attempt_started_at", "terms_accepted_at", "payment_status", "updated_at"])
+            current.save(update_fields=["stripe_checkout_session_id", "checkout_proposal_fingerprint", "checkout_attempt_token", "checkout_attempt_started_at", "terms_accepted_at", "accepted_pricing", "payment_status", "updated_at"])
     except Exception:
         _expire_checkout_session(stripe, session.id)
         raise
@@ -305,7 +321,10 @@ def sync_checkout_completed(session):
             amount_total = int(session.get("amount_total"))
         except (TypeError, ValueError):
             return False
-        if amount_total != project.quoted_price_cents:
+        if project.proposal_pricing and project.accepted_pricing != project.proposal_pricing:
+            return False
+        expected_total = project.accepted_pricing.get("total_cents", project.quoted_price_cents)
+        if amount_total != expected_total:
             return False
         if str(session.get("currency") or "").lower() != WEBSITE_SERVICE_CURRENCY:
             return False
@@ -316,8 +335,12 @@ def sync_checkout_completed(session):
         project.payment_status = "paid"
         project.stripe_payment_intent_id = session.get("payment_intent") or ""
         project.paid_at = timezone.now()
-        project.save(update_fields=["payment_status", "stripe_payment_intent_id", "paid_at", "updated_at"])
-        queue_website_notification(project, "payment_confirmed", "Your MyHomeBro website payment is confirmed", "Payment was received. Your project dashboard will show the next build step.", "customer")
+        project.paid_amount_cents = amount_total
+        project.save(update_fields=["payment_status", "stripe_payment_intent_id", "paid_at", "paid_amount_cents", "updated_at"])
+        message = "Payment was received. Your project dashboard will show the next build step."
+        if project.accepted_pricing:
+            message += "\n\n" + website_receipt(project.accepted_pricing)
+        queue_website_notification(project, "payment_confirmed", "Your MyHomeBro website payment is confirmed", message, "customer")
         queue_website_notification(project, "payment_confirmed_staff", "Website design payment received", "A website service checkout completed.", "staff")
     return True
 

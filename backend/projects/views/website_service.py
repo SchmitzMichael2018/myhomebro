@@ -83,7 +83,8 @@ class ProjectSerializer(serializers.ModelSerializer):
         fields = ["id", "business_name", "business_type", "template_id", "current_website", "description", "services", "contact_details", "design_notes", "status", "status_label", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at", "materials", "requests"]
         read_only_fields = ["id", "status", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at"]
 
-        fields += ["quote_items", "quote_path", "existing_analytics", "quote_snapshot"]
+        fields += ["quote_items", "quote_path", "existing_analytics", "quote_snapshot", "proposal_pricing", "accepted_pricing", "paid_amount_cents"]
+        read_only_fields += ["proposal_pricing", "accepted_pricing", "paid_amount_cents"]
 
     def validate(self, attrs):
         path = attrs.pop("quote_path", None)

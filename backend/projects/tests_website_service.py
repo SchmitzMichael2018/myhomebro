@@ -526,6 +526,62 @@ class WebsiteServiceTests(TestCase):
         self.assertEqual(row.proposal_deliverables, "")
         self.assertEqual(row.payment_status, "not_ready")
 
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, DEPLOYMENT_ENVIRONMENT="staging",
+                       STRIPE_SECRET_KEY="sk_test_website", FRONTEND_URL="https://app.example.test")
+    @patch("stripe.checkout.Session.create")
+    def test_itemized_checkout_and_receipt_match_staff_confirmed_total(self, create_session):
+        from projects.services.website_proposal_pricing import confirmed_proposal_prices, proposal_prices_from_cart
+
+        for index, (menu_price, menu_tax, total, note) in enumerate([
+            (12000, 0, 115000, "Fictional no-tax scenario"),
+            (11000, 725, 114725, "Fictional tax scenario: menu data entry only"),
+        ]):
+            with self.subTest(tax=menu_tax):
+                draft = self.create(quote_items=["multi-page", "menu-entry", "action-tracking", "care"])
+                project = WebsiteServiceProject.objects.get(pk=draft["id"])
+                self.assertEqual(project.quote_snapshot["one_time_cents"], 115000)
+                pricing = proposal_prices_from_cart(project.quote_snapshot)
+                menu = next(item for item in pricing["items"] if item["name"] == "Menu data entry")
+                menu.update(amount_cents=menu_price, tax_cents=menu_tax)
+                pricing["tax_note"] = note
+                pricing = confirmed_proposal_prices(pricing)
+                with patch("projects.admin_website_service.queue_website_notification"):
+                    self.revise_in_admin(
+                        project, proposal_pricing=pricing, proposal_deliverables="Approved fictional scope",
+                        service_terms="Fictional service terms", refund_terms="Fictional refund terms",
+                    )
+                project.refresh_from_db()
+                self.assertEqual(project.quoted_price_cents, total)
+                self.assertEqual(pricing["monthly"][0]["amount_cents"], 4900)
+                create_session.return_value = SimpleNamespace(id=f"cs_test_itemized_{index}", url="https://checkout.stripe.test/session")
+                response = self.client.post(f"{self.base}{project.pk}/checkout/", {
+                    "accept_terms": True, "proposal_fingerprint": proposal_fingerprint(project),
+                }, format="json")
+                self.assertEqual(response.status_code, 200, response.data)
+                request = create_session.call_args.kwargs
+                self.assertEqual(request["mode"], "payment")
+                self.assertEqual([line["price_data"]["unit_amount"] for line in request["line_items"]],
+                                 [95000, menu_price, 8000] + ([menu_tax] if menu_tax else []))
+                project.refresh_from_db()
+                self.assertEqual(project.accepted_pricing, pricing)
+                event = dict(id=create_session.return_value.id, metadata=request["metadata"],
+                             amount_total=total, payment_status="paid", currency="usd",
+                             payment_intent=f"pi_test_itemized_{index}")
+                self.assertFalse(sync_checkout_completed({**event, "amount_total": total + 1}))
+                with patch("projects.services.website_service.queue_website_notification") as notify:
+                    self.assertTrue(sync_checkout_completed(event))
+                    project.refresh_from_db()
+                    first_paid_at = project.paid_at
+                    self.assertTrue(sync_checkout_completed(event))
+                    self.assertEqual(notify.call_count, 2)
+                    receipt = notify.call_args_list[0].args[3]
+                    self.assertIn(f"Total paid: ${total / 100:,.2f}", receipt)
+                    self.assertIn(f"Sales tax: ${menu_tax / 100:,.2f}", receipt)
+                project.refresh_from_db()
+                self.assertEqual(project.paid_at, first_paid_at)
+                self.assertEqual(project.paid_amount_cents, total)
+                self.assertEqual(project.payment_status, "paid")
+
     @override_settings(STRIPE_SECRET_KEY="sk_test_website", FRONTEND_URL="https://app.example.test")
     @patch("stripe.checkout.Session.create")
     def test_checkout_requires_complete_terms_and_is_separate_from_project_payments(self, create_session):
