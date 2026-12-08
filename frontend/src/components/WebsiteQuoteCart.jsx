@@ -8,6 +8,8 @@ export default function WebsiteQuoteCart({
 }) {
   const standard = selected.includes('multi-page');
   const tracking = selected.includes('action-tracking');
+  const trackingItem = items.find(item => item.id === 'action-tracking');
+  const needsAnalytics = tracking && !standard && !existingAnalytics;
   const offered = items.filter(item => (!item.restaurant || !businessType || businessType === 'restaurant')
     && (!item.existing_only || path === 'improve'));
   const included = item => (standard && item.included_with_standard) || (tracking && item.id === 'analytics');
@@ -32,9 +34,11 @@ export default function WebsiteQuoteCart({
       {offered.map(item => {
         const bundled = included(item);
         const checked = selected.includes(item.id);
-        const label = bundled ? 'Included' : item.one_time_cents == null ? 'By quote'
+        const requiredAnalytics = needsAnalytics && item.id === 'analytics';
+        const label = requiredAnalytics ? `${money(trackingItem.one_time_cents - trackingItem.upgrade_cents)} (required for tracking)`
+          : bundled ? 'Included' : item.one_time_cents == null ? 'By quote'
           : item.monthly_cents ? `${money(item.monthly_cents)}/month`
-            : `${item.price_kind === 'from' ? 'From ' : ''}${money(price(item))}`;
+            : `${item.price_kind === 'from' ? 'From ' : ''}${money(item.id === 'action-tracking' ? item.upgrade_cents : price(item))}`;
         return (
           <label key={item.id}>
             <span>
@@ -44,7 +48,7 @@ export default function WebsiteQuoteCart({
                   : selected.filter(id => id !== item.id))} />
               {item.name} — {label}
             </span>
-            <small>{item.scope}</small>
+            <small>{item.scope}{item.id === 'action-tracking' && ' Requires Basic Analytics.'}</small>
           </label>
         );
       })}
