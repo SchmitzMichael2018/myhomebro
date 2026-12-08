@@ -103,3 +103,36 @@
   .wd-gallery-grid, .wd-journey { grid-template-columns: minmax(0, 1fr); }
   .wd-template-image, .wd-hero-preview .wd-template-image { min-height: 230px; }
 }
+
+/* Match the account signup palette while keeping examples and intake light. */
+.wd-page {
+  --wd-ink: #eff6ff;
+  --wd-muted: #c2d5ed;
+  --wd-accent: #b9d7ff;
+  --wd-action: #1d4ed8;
+  --wd-action-hover: #1e40af;
+  --wd-border: #345477;
+  background: radial-gradient(ellipse at 30% 0%, #245391 0, transparent 34rem),
+    linear-gradient(150deg, #020617, #082044 55%, #0f172a);
+}
+.wd-page :focus-visible { outline-color: #fbbf24; }
+.wd-page .wd-button {
+  background: var(--wd-action);
+  border-color: var(--wd-action);
+  color: #fff;
+}
+.wd-page .wd-button:hover { background: var(--wd-action-hover); }
+.wd-credit, .wd-benefits { background: #0a2448; }
+.wd-credit p { color: var(--wd-muted); }
+.wd-credit-notes, .wd-benefits, .wd-care, .wd-faq details, .wd-footer,
+.wd-template-tabs, .wd-steps article { border-color: var(--wd-border); }
+.wd-steps article > span { color: var(--wd-muted); }
+.wd-gallery-card, .wd-intake, .wd-quote-form, .wd-skip {
+  --wd-ink: #0f2746;
+  --wd-muted: #425c78;
+  color: var(--wd-ink);
+}
+.wd-intake, .wd-intake details, .wd-gallery-card, .wd-quote-form,
+.wd-quote-form .wd-choice, .wd-secondary { border-color: #cad8e8; }
+.wd-choice:has(input:checked) { background: #eaf2ff; border-color: #7796bf; }
+.wd-choice input { accent-color: var(--wd-action); }
