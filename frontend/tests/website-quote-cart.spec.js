@@ -128,6 +128,23 @@ test('retired menu quote link opens the existing draft without selecting the edi
   await expect(page.getByRole('checkbox', { name: /menu setup|self-service/i })).toHaveCount(0);
 });
 
+test('standalone action tracking separates the required analytics setup fee', async ({ page }) => {
+  await page.route('**/website-service-projects/quote_catalog/', route => route.fulfill({ json: {
+    enabled: true,
+    items: [
+      { id: 'analytics', name: 'Basic Analytics', one_time_cents: 9500, included_with_standard: true },
+      { id: 'action-tracking', name: 'Lead & Action Tracking', one_time_cents: 17500, upgrade_cents: 8000 },
+    ],
+  } }));
+  await page.goto('/webdesign/dashboard?quote-path=build');
+  await page.getByRole('checkbox', { name: /^Lead & Action Tracking.*\$80\.00/ }).check();
+  const subtotal = page.getByText(/Estimated one-time subtotal/);
+  await expect(page.getByRole('checkbox', { name: /Basic Analytics.*\$95\.00.*required for tracking/ })).toBeChecked();
+  await expect(subtotal).toContainText('$175.00');
+  await page.getByRole('checkbox', { name: 'Basic Analytics is already set up' }).check();
+  await expect(subtotal).toContainText('$80.00');
+});
+
 for (const includeCare of [false, true]) {
   test(`mobile restaurant quote keeps its price through sign-in (Care: ${includeCare})`, async ({ page }) => {
     const catalog = [
