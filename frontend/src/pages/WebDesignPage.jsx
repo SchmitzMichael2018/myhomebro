@@ -79,17 +79,20 @@ function PriceList({ items }) {
         h('h3', null, item.name),
         h('p', null, h('strong', null, catalogPrice(item)), item.one_time_cents != null && ' one-time'),
         h('p', null, item.scope)))),
-    ...[['One-time services and add-ons', services], ['Optional monthly care', monthly]]
-      .filter(([, rows]) => rows.length > 0)
-      .map(([title, rows]) =>
-        h('div', { key: title, className: 'wd-price-group' },
-          h('h3', null, title),
-          h('dl', { className: 'wd-light-card wd-price-list' }, ...rows.map(item =>
-            h('div', { key: item.id },
-              h('dt', null, item.name, h('strong', null, catalogPrice(item))),
-              h('dd', null, item.scope,
-                item.id === 'action-tracking' && item.upgrade_cents != null && h('small', null, `${dollars(item.upgrade_cents)} upgrade when Basic Analytics is included or already set up.`))))))),
-    h(Link, { className: 'wd-button', to: briefPath() }, 'Start a free website request'));
+    h('div', { className: 'wd-actions' },
+      h(Link, { className: 'wd-button', to: briefPath() }, 'Start a free website request')),
+    (services.length > 0 || monthly.length > 0) && h('details', { className: 'wd-more-designs' },
+      h('summary', null, 'View full price list'),
+      ...[['One-time services and add-ons', services], ['Optional monthly care', monthly]]
+        .filter(([, rows]) => rows.length > 0)
+        .map(([title, rows]) =>
+          h('div', { key: title, className: 'wd-price-group' },
+            h('h3', null, title),
+            h('dl', { className: 'wd-light-card wd-price-list' }, ...rows.map(item =>
+              h('div', { key: item.id },
+                h('dt', null, item.name, h('strong', null, catalogPrice(item))),
+                h('dd', null, item.scope,
+                  item.id === 'action-tracking' && item.upgrade_cents != null && h('small', null, `${dollars(item.upgrade_cents)} upgrade when Basic Analytics is included or already set up.`)))))))));
 }
 
 function QuoteForm({ business, setBusiness, selectedTemplate, setSelectedTemplate }) {
