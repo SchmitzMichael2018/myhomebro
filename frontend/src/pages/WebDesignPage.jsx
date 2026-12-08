@@ -6,22 +6,27 @@ import './WebDesignGallery.css';
 import WebsiteQuoteBrand from '../components/WebsiteQuoteBrand.jsx';
 import { WEBSITE_TEMPLATES, findWebsiteTemplate, websiteTemplateDemoUrl } from '../lib/websiteTemplates.js';
 
+import showcasePhoto from '../assets/website/gallery-showcase.webp';
+import localServicePhoto from '../assets/website/gallery-local-service.webp';
+import premiumPhoto from '../assets/website/gallery-premium.webp';
+import foodPhoto from '../assets/website/gallery-food.webp';
+import diningPhoto from '../assets/website/gallery-dining.webp';
+
 const h = React.createElement;
 const EMAIL = 'info@myhomebro.com';
 const previewDetails = {
-  'contractor-showcase': ['1600210492486-724fe5c67fb0', 'A home that feels more like you.', 'Remodelers with finished projects to show', 'Project gallery and estimate inquiry'],
-  'contractor-local': ['1600607687920-4e2a09cf159d', 'Your home to-do list. Handled.', 'Local repair and home service businesses', 'Service list and quick estimate path'],
-  'contractor-premium': ['1600566753086-00f18fb6b3ea', 'Spaces shaped around your life.', 'Custom builders with a photo portfolio', 'Full-width photography and project stories'],
-  'restaurant-food': ['1547592180-85f173990554', 'Good food. Your favorite people.', 'Restaurants that want the menu front and center', 'Featured dishes and searchable menu'],
-  'restaurant-local': ['1517248135467-4c7edcad34c4', 'Your everyday favorite.', 'Neighborhood spots with regular walk-in traffic', 'Menu, hours, and location up front'],
-  'restaurant-dining': ['1517248135467-4c7edcad34c4', 'An evening worth savoring.', 'Dining rooms where atmosphere matters', 'Dining photography, restaurant story, and visit details'],
+  'contractor-showcase': [showcasePhoto, 'A home that feels more like you.', 'Remodelers with finished projects to show', 'Project gallery and estimate inquiry'],
+  'contractor-local': [localServicePhoto, 'Your home to-do list. Handled.', 'Local repair and home service businesses', 'Service list and quick estimate path'],
+  'contractor-premium': [premiumPhoto, 'Spaces shaped around your life.', 'Custom builders with a photo portfolio', 'Full-width photography and project stories'],
+  'restaurant-food': [foodPhoto, 'Good food. Your favorite people.', 'Restaurants that want the menu front and center', 'Featured dishes and searchable menu'],
+  'restaurant-local': [diningPhoto, 'Your everyday favorite.', 'Neighborhood spots with regular walk-in traffic', 'Menu, hours, and location up front'],
+  'restaurant-dining': [diningPhoto, 'An evening worth savoring.', 'Dining rooms where atmosphere matters', 'Dining photography, restaurant story, and visit details'],
 };
 
 const briefPath = (templateId = '') => '/webdesign/dashboard' + (templateId ? '?template=' + encodeURIComponent(templateId) : '');
 
 function TemplateThumbnail({ template, featured = false }) {
-  const [photo, headline] = previewDetails[template.id];
-  const imageUrl = `https://images.unsplash.com/photo-${photo}?auto=format&fit=crop&w=960&q=80`;
+  const [imageUrl, headline] = previewDetails[template.id];
   return h('a', { className: 'wd-template-image wd-template-image-' + template.id, href: websiteTemplateDemoUrl(template.id), 'aria-label': 'View ' + template.name + ' demo', 'data-testid': featured ? 'webdesign-template-preview' : undefined },
     h('img', { src: imageUrl, alt: '', loading: featured ? 'eager' : 'lazy', width: 960, height: 600 }),
     h('span', { className: 'wd-template-image-copy' }, h('small', null, template.business), h('strong', null, headline)),
