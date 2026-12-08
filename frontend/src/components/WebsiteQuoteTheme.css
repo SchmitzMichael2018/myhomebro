@@ -1,0 +1,30 @@
+:is(.wd-page, .wcd, .wcd-login, .website-quote-verification) {
+  --website-quote-bg: radial-gradient(circle at 35% 8%, #2563eb42, transparent 28%),
+    linear-gradient(135deg, #020617, #082044 52%, #0f172a);
+  --website-quote-header: #070f21;
+  --website-quote-panel: #0b1d38;
+  --website-quote-field: #071329;
+  --website-quote-outline: #8ea0b7;
+  --website-quote-gold: #fcd34d;
+  --website-quote-text: #f1f7ff;
+  --website-quote-muted: #c2d5ed;
+}
+.website-quote-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: #60a5fa !important;
+  text-decoration: none !important;
+  flex-shrink: 0;
+}
+.website-quote-brand img { object-fit: cover; border-radius: .75rem; flex-shrink: 0; }
+.website-quote-brand-name { font-size: 1.25rem; font-weight: 700; line-height: 1.2; }
+.website-quote-brand-name b { color: #fcd34d; }
+.website-quote-brand-name small { display: block; color: #f1f7ff; font-size: .65rem; letter-spacing: .18em; }
+.website-quote-verification { background: var(--website-quote-bg); }
+.website-quote-verification [data-testid="account-verification-page"] {
+  background: var(--website-quote-panel);
+  border-color: var(--website-quote-outline);
+}
+.website-quote-verification input { background: var(--website-quote-field); border-color: var(--website-quote-outline); }
+.website-quote-verification :focus-visible { outline: 2px solid var(--website-quote-gold); outline-offset: 3px; }

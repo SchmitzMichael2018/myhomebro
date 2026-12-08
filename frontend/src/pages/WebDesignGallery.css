@@ -119,3 +119,13 @@
 .wd-page .wd-template-tabs .wd-active, .wd-page .wd-steps article > span {
   color: #eff6ff;
 }
+
+.wd-page { background: var(--website-quote-bg); }
+.wd-page .wd-header { background: var(--website-quote-header); border-bottom: 1px solid #ffffff26; }
+.wd-page .wd-header .wd-button, .wd-page .wd-actions .wd-button {
+  background: var(--website-quote-field);
+  border-color: var(--website-quote-outline);
+  border-radius: .75rem;
+}
+.wd-page .wd-header .wd-button:hover, .wd-page .wd-actions .wd-button:hover { background: #183b69; }
+.wd-page .wd-gallery-card, .wd-page .wd-intake { border-radius: 1.5rem; }

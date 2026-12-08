@@ -4,6 +4,7 @@ import api, { getAccessToken } from '../api';
 import LoginForm from '../components/LoginForm.jsx';
 import { WEBSITE_TEMPLATES, findWebsiteTemplate, websiteTemplateDemoUrl } from '../lib/websiteTemplates.js';
 import './WebsiteCustomerDashboard.css';
+import WebsiteQuoteBrand from '../components/WebsiteQuoteBrand.jsx';
 import RestaurantMenuEditor from '../components/RestaurantMenuEditor.jsx';
 import WebsiteQuoteCart from '../components/WebsiteQuoteCart.jsx';
 
@@ -89,7 +90,7 @@ export default function WebsiteCustomerDashboard() {
     navigate({ search: params.toString() }, { replace: true });
   };
   if (!getAccessToken()) return h('div', { className: 'wcd-login' },
-    h('div', { className: 'wcd-login-note' }, h(Link, { to: '/webdesign' }, '← Web design'), h('strong', null, 'Your website dashboard'), h('span', null, 'Sign in or create a free account to save your selections and send your quote request for review. ', h(Link, { to: `/create-account?role=customer&next=${encodeURIComponent(location.pathname + location.search)}` }, 'Create an account'))),
+    h('div', { className: 'wcd-login-note' }, h(WebsiteQuoteBrand, { to: '/webdesign' }), h(Link, { to: '/webdesign' }, '← Web design'), h('strong', null, 'Your website dashboard'), h('span', null, 'Sign in or create a free account to save your selections and send your quote request for review. ', h(Link, { to: `/create-account?role=customer&next=${encodeURIComponent(location.pathname + location.search)}` }, 'Create an account'))),
     catalog.length > 0 && h(React.Fragment, null,
       h('label', null, 'Business type', h('select', { value: businessType, onChange: updateGuestBusinessType },
         h('option', { value: '', disabled: true }, 'Select a business type'), ...businessTypeOptions())),
@@ -211,7 +212,7 @@ function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalyt
     });
   }
   return h('div', { className: 'wcd', 'data-testid': 'website-customer-dashboard' },
-    h('header', { className: 'wcd-header' }, h(Link, { to: '/webdesign', className: 'wcd-brand' }, 'MyHomeBro', h('span', null, 'WEB DESIGN')), h('nav', null, h(Link, { to: '/webdesign#templates' }, 'Template gallery'), h(Link, { to: '/app' }, 'MyHomeBro account'))),
+    h('header', { className: 'wcd-header' }, h(WebsiteQuoteBrand, { to: '/webdesign', section: true }), h('nav', null, h(Link, { to: '/webdesign#templates' }, 'Template gallery'), h(Link, { to: '/app' }, 'MyHomeBro account'))),
     h('div', { className: 'wcd-layout' },
       h('aside', { className: 'wcd-sidebar' }, h('p', { className: 'wcd-eyebrow' }, 'CUSTOMER WORKSPACE'), h('h2', null, 'Your websites'),
         ...projects.map(row => h('button', { key: row.id, type: 'button', disabled: busy, className: project?.id === row.id ? 'wcd-project active' : 'wcd-project', onClick: () => select(row) }, h('strong', null, row.business_name), h('span', null, row.status_label))),

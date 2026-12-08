@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
-import logo from '../assets/myhomebro_logo.png';
 import './WebDesignPage.css';
 import './WebDesignGallery.css';
+import WebsiteQuoteBrand from '../components/WebsiteQuoteBrand.jsx';
 import { WEBSITE_TEMPLATES, findWebsiteTemplate, websiteTemplateDemoUrl } from '../lib/websiteTemplates.js';
 
 const h = React.createElement;
@@ -90,7 +90,7 @@ export default function WebDesignPage() {
 
   return h('div', { className: 'wd-page', 'data-testid': 'webdesign-page' },
     h('a', { className: 'wd-skip', href: '#webdesign-main' }, 'Skip to content'),
-    h('header', { className: 'wd-header' }, h(Link, { className: 'wd-brand', to: '/', 'aria-label': 'MyHomeBro home' }, h('img', { src: logo, alt: '', width: 44, height: 44 }), h('span', null, 'MyHomeBro', h('small', null, 'WEB DESIGN'))),
+    h('header', { className: 'wd-header' }, h(WebsiteQuoteBrand, { section: true }),
       h('nav', { 'aria-label': 'Web design navigation' }, h('a', { href: '#templates' }, 'Templates'), h('a', { href: '#process' }, 'How it works'), h(Link, { className: 'wd-dashboard-link', to: '/webdesign/dashboard' }, 'Customer dashboard'), h('a', { className: 'wd-button wd-button-small', href: '#quote' }, 'Start a free website request'))),
     h('main', { id: 'webdesign-main' },
       h('section', { className: 'wd-hero wd-container' },

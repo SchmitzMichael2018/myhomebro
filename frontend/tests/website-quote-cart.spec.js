@@ -211,13 +211,16 @@ test('website registration returns to the selected quote without property setup'
     }] } }));
   await page.route('**/website-service-projects/', route => route.fulfill({ json: [] }));
   await page.route('**/projects/customer-portal/account/', route => route.abort());
-  await page.route('**/accounts/auth/verification/status/', route =>
-    route.fulfill({ json: { email_verified: true, phone_verified: false } }));
 
   await page.goto('/webdesign/dashboard?quote-path=build');
   await page.getByRole('combobox', { name: 'Business type', exact: true }).selectOption('restaurant');
   await page.getByRole('checkbox', { name: /Menu data entry/ }).click();
   const quote = new URL(page.url());
+  await page.route('**/accounts/auth/verification/status/', route =>
+    route.fulfill({ json: {
+      email_verified: true, phone_verified: false, role: 'customer',
+      continuation: quote.pathname + quote.search,
+    } }));
   await page.getByRole('link', { name: 'Create an account' }).click();
   await expect(page.getByRole('heading', { name: 'Create your website quote account.' })).toBeVisible();
   await expect(page.getByTestId('customer-account-create-form')).toBeVisible();
@@ -228,6 +231,7 @@ test('website registration returns to the selected quote without property setup'
   await page.route('**/accounts/auth/verification/confirm-phone/', route =>
     route.fulfill({ json: { role: 'customer', access: 'offline-test-only', continuation: quote.pathname + quote.search } }));
   await page.goto('/verify-account?verification_session=fictional');
+  await expect(page.getByRole('main')).toHaveClass(/website-quote-verification/);
   await page.getByTestId('phone-verification-code').fill('123456');
   await page.getByRole('button', { name: 'Verify mobile and continue' }).click();
   await expect(page).toHaveURL(quote.href);
