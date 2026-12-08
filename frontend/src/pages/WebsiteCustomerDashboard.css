@@ -190,47 +190,15 @@
 @media(max-width:1200px){.wcd-menu-dishes{grid-template-columns:minmax(0,1fr)}.wcd-menu-publish{align-items:start;flex-direction:column}.wcd-menu-publish .wcd-actions{max-width:none}}
 @media(max-width:760px){.wcd-menu-heading{flex-direction:column;gap:8px}.wcd-menu-dish{padding:19px}.wcd-menu-dish .wcd-fields{grid-template-columns:minmax(0,1fr)}.wcd-menu-publish{padding:20px}.wcd-menu-photo,.wcd-menu-photo-empty{height:160px}}
 
-/* Keep the quote and sign-in controls light against the signup palette. */
-.wcd {
-  --wc-ink: #0f2746;
-  --wc-muted: #425c78;
-  --wc-line: #cad8e8;
-  --wc-paper: #edf4fc;
-  --wc-forest: #0b254b;
-}
-.wcd-header, .wcd-card { background: #fff; }
-.wcd-sidebar { border-color: #264a75; }
-.wcd-sidebar .wcd-eyebrow, .wcd-project span, .wcd-sidebar-note { color: #c2d5ed; }
-.wcd-project:hover, .wcd-sidebar > .wcd-secondary:hover { background: #183b69; }
-.wcd-project.active { background: #dbeafe; border-color: #dbeafe; color: #0f2746; }
-.wcd-project.active span, .wcd label, .wcd-secondary { color: #25466e; }
-.wcd input:not([type=file]), .wcd textarea, .wcd select, .wcd-secondary {
-  border-color: #a8bdd5;
-  color: #0f2746;
-}
-.wcd-secondary:hover { background: #eaf2ff; }
+/* Carry the signup background into the existing quote and workspace. */
+.wcd { --wc-paper: #edf4fc; --wc-forest: #0b254b; }
 .wcd-login {
-  min-height: 100vh;
   background: radial-gradient(ellipse at 30% 0%, #245391 0, transparent 34rem),
     linear-gradient(150deg, #020617, #082044 55%, #0f172a);
   color: #eff6ff;
 }
 .wcd-login-note { background: #091d3a; }
-.wcd-login-note span { color: #c2d5ed; }
-.wcd-login > label, .wcd-login > [role="status"] {
-  display: block;
-  width: min(42rem, calc(100% - 2rem));
-  margin: 1rem auto;
-}
-.wcd-login > label select { margin-left: .5rem; border-radius: .375rem; }
-.wcd-login > .wcd-quote-cart { background: #fff; color: #0f2746; border-color: #cad8e8; }
-.wcd-login > .wcd-quote-cart legend {
-  background: #fff;
-  border-radius: .375rem;
-  padding: .125rem .5rem;
-}
+.wcd-login > .wcd-quote-cart { background: #fffefb; color: #203e34; }
+.wcd-login > .wcd-quote-cart legend { background: #fffefb; }
 .wcd-login > main { background: transparent; }
-.wcd-login > main > section { color: #0f2746; border-color: #cad8e8; }
-.wcd-quote-cart input[type=checkbox] { accent-color: #1d4ed8; }
-.wcd-primary, .wcd-login form button[type=submit] { background: #1d4ed8; border-color: #1d4ed8; }
-.wcd-primary:hover, .wcd-login form button[type=submit]:hover { background: #1e40af; }
+.wcd-login > main > section { color: #203e34; }
