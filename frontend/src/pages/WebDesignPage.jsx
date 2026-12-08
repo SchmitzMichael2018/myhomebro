@@ -28,23 +28,68 @@ function TemplateThumbnail({ template, featured = false }) {
     h('span', { className: 'wd-template-image-action', 'aria-hidden': true }, 'View example website ↗'));
 }
 
-function TemplateGallery() {
-  const [filter, setFilter] = useState('All');
-  const templates = WEBSITE_TEMPLATES.filter(template => filter === 'All' || template.type === filter);
-  return h('section', { id: 'templates', className: 'wd-container wd-section' },
-    h('div', { className: 'wd-section-heading' }, h('h2', null, 'Find a design that fits.'), h('p', null, 'Explore sample websites for fictional businesses. We’ll customize your design with your brand, photos, and the features agreed in your proposal.')),
-    h('div', { className: 'wd-template-tabs', role: 'group', 'aria-label': 'Filter website templates' }, ...['All', 'Contractor', 'Restaurant'].map(item => h('button', { type: 'button', key: item, 'aria-pressed': filter === item, className: filter === item ? 'wd-active' : '', onClick: () => setFilter(item) }, item === 'All' ? 'All designs' : item + ' websites'))),
-    h('div', { className: 'wd-gallery-grid', 'data-testid': 'website-template-gallery' }, ...templates.map(template => {
-      const [, , audience, feature] = previewDetails[template.id];
-      return h('article', { className: 'wd-gallery-card', key: template.id, 'data-testid': 'template-' + template.id },
+const featuredTemplateIds = ['contractor-local', 'restaurant-food'];
+const additionalTemplateIds = ['contractor-showcase', 'restaurant-dining'];
+
+function TemplateCards({ ids }) {
+  return h('div', { className: 'wd-gallery-grid', 'data-testid': 'website-template-gallery' },
+    ...ids.map(id => {
+      const template = findWebsiteTemplate(id);
+      const [, , audience, feature] = previewDetails[id];
+      return h('article', { className: 'wd-gallery-card', key: id, 'data-testid': 'template-' + id },
         h(TemplateThumbnail, { template }),
         h('div', { className: 'wd-gallery-card-copy' },
           h('p', { className: 'wd-template-category' }, template.type),
           h('h3', null, template.name),
           h('p', null, audience),
           h('p', { className: 'wd-template-feature' }, feature),
-          h(Link, { className: 'wd-text-link', to: briefPath(template.id), 'aria-label': 'Choose ' + template.name }, 'Use this design →')));
-    })));
+          h(Link, { className: 'wd-text-link', to: briefPath(id), 'aria-label': 'Choose ' + template.name }, 'Use this design →')));
+    }));
+}
+
+function TemplateGallery() {
+  return h('section', { id: 'templates', className: 'wd-container wd-section' },
+    h('div', { className: 'wd-section-heading' }, h('h2', null, 'Find a design that fits.'), h('p', null, 'Explore a contractor site and a restaurant site. When you start your request, you can choose a design or ask us to help.')),
+    h(TemplateCards, { ids: featuredTemplateIds }),
+    h('details', { className: 'wd-more-designs' },
+      h('summary', null, 'View full template gallery'),
+      h(TemplateCards, { ids: additionalTemplateIds })));
+}
+
+const priceInDollars = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+const dollars = cents => priceInDollars.format(cents / 100);
+const catalogPrice = item => {
+  if (item.monthly_cents) return dollars(item.monthly_cents) + '/month';
+  if (item.one_time_cents == null) return 'By quote';
+  return (item.price_kind === 'from' ? 'From ' : '') + dollars(item.one_time_cents);
+};
+
+function PriceList({ items }) {
+  const packages = items.filter(item => item.package);
+  const services = items.filter(item => !item.package && !item.monthly_cents);
+  const monthly = items.filter(item => item.monthly_cents);
+  return h('section', { id: 'packages', className: 'wd-container wd-section' },
+    h('div', { className: 'wd-section-heading' },
+      h('h2', null, 'Website packages and pricing'),
+      h('p', null, 'Choose a package with extras or request a standalone service. We confirm your scope and price in your proposal. Domain, hosting, and third-party fees are separate.')),
+    h('div', { className: 'wd-package-grid' }, ...packages.map(item =>
+      h('article', { key: item.id, className: 'wd-light-card' },
+        h('h3', null, item.name),
+        h('p', null, h('strong', null, catalogPrice(item)), item.one_time_cents != null && ' one-time'),
+        h('p', null, item.scope)))),
+    ...[['One-time services and add-ons', services], ['Optional monthly care', monthly]]
+      .filter(([, rows]) => rows.length > 0)
+      .map(([title, rows]) =>
+        h('div', { key: title, className: 'wd-price-group' },
+          h('h3', null, title),
+          h('dl', { className: 'wd-light-card wd-price-list' }, ...rows.map(item =>
+            h('div', { key: item.id },
+              h('dt', null, item.name, h('strong', null, catalogPrice(item))),
+              h('dd', null, item.scope,
+                item.id === 'action-tracking' && item.upgrade_cents != null && h('small', null, `${dollars(item.upgrade_cents)} upgrade when Basic Analytics is included or already set up.`))))))),
+    h(Link, { className: 'wd-button', to: briefPath() }, 'Start a free website request'));
 }
 
 function QuoteForm({ business, setBusiness, selectedTemplate, setSelectedTemplate }) {
@@ -78,11 +123,11 @@ export default function WebDesignPage() {
   const initialTemplate = findWebsiteTemplate(typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('template'));
   const [selectedTemplate,setSelectedTemplate] = useState(initialTemplate?.id || '');
   const [business,setBusiness] = useState(initialTemplate?.type || 'Contractor');
-  const [quotePackages, setQuotePackages] = useState([]);
+  const [quoteCatalog, setQuoteCatalog] = useState([]);
   useEffect(() => {
     let active = true;
     api.get('/projects/website-service-projects/quote_catalog/')
-      .then(({ data }) => { if (active && data.enabled === true) setQuotePackages(data.items.filter(item => item.package)); })
+      .then(({ data }) => { if (active && data.enabled === true) setQuoteCatalog(data.items.filter(item => item.id !== 'menu-editor')); })
       .catch(() => {});
     return () => { active = false; };
   }, []);
@@ -101,28 +146,21 @@ export default function WebDesignPage() {
           h('div', { className: 'wd-actions' }, h('a', { className: 'wd-text-link', href: '#templates' }, 'Explore the designs'), h('a', { className: 'wd-button', href: '#quote' }, 'Start a free website request →'))),
         h('div', { className: 'wd-hero-preview' }, h(TemplateThumbnail, { template: WEBSITE_TEMPLATES[0], featured: true }))),
       h(TemplateGallery),
-      quotePackages.length > 0 && h('section', { id: 'packages', className: 'wd-container wd-section' },
-        h('h2', null, 'Draft website packages'),
-        ...quotePackages.map(item => h('article', { key: item.id },
-          h('h3', null, item.name),
-          h('p', null, item.one_time_cents == null ? 'By quote' :
-            new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-              .format(item.one_time_cents / 100)),
-          h('p', null, item.scope)))),
+      quoteCatalog.length > 0 && h(PriceList, { items: quoteCatalog }),
       h('section', { id: 'process', className: 'wd-container wd-section' },
-        h('div', { className: 'wd-section-heading' }, h('h2', null, 'How your website gets built'), h('p', null, 'You’ll see the what’s included and what it costs before you decide whether to go ahead.')),
+        h('div', { className: 'wd-section-heading' }, h('h2', null, 'How your website gets built'), h('p', null, 'You’ll see what’s included and what it costs before you decide whether to go ahead.')),
         h('ol', { className: 'wd-journey' }, ...[
           ['Send your website request', 'Tell us what your business needs. Pick a design or ask us to help you choose.'],
           ['Review your proposal', 'We confirm the pages, features, timeline, revisions, and any recurring costs.'],
 
           ['Review your preview', 'We build the site using your content and share it for feedback.'],
           ['Approve and launch', 'Once you approve the design, we schedule launch and confirm how you’ll access your website.'],
-        ].map(([title, copy]) => h('li', { key: title }, h('h3', null, title), h('p', null, copy))))),
+        ].map(([title, copy]) => h('li', { key: title, className: 'wd-light-card' }, h('h3', null, title), h('p', null, copy))))),
       h('section', { className: 'wd-credit' }, h('div', { className: 'wd-container wd-credit-grid' }, h('div', null, h('p', { className: 'wd-eyebrow' }, 'FOR MYHOMEBRO CONTRACTORS'), h('h2', null, 'A website that could', h('br'), 'help pay for itself.'), h('p', null, 'Pay for your website development upfront. Our proposed website-credit program would let contractors earn credits through qualifying MyHomeBro projects.'), h('a', { className: 'wd-button', href: '#quote', onClick: () => setBusiness('Contractor') }, 'Ask about contractor credits ↗')),
         h('div', { className: 'wd-credit-notes' }, h('h3', null, 'Two ways to connect with MyHomeBro'), h('p', null, h('strong', null, 'Referral rewards'), h('br'), 'Share your referral QR code or link under the applicable MyHomeBro referral program.'), h('p', null, h('strong', null, 'Proposed website credits'), h('br'), 'Earn toward your development cost through eligible platform activity. Separate from referral rewards.'), h('p', { className: 'wd-small' }, 'Website credits are not yet available. Amounts, eligibility, limits, redemption, and treatment of maintenance fees must be finalized before enrollment. No credit or reimbursement is guaranteed.')))),
       h('section', { className: 'wd-container wd-care' }, h('div', null, h('p', { className: 'wd-eyebrow' }, 'AFTER LAUNCH'), h('h2', null, 'You run your business.', h('br'), 'We can look after the website.')), h('div', null, h('p', null, 'Choose a one-time build with website access at launch, or ask about ongoing maintenance for content updates, website checks, and hosting management.'), h('p', { className: 'wd-small' }, 'Maintenance scope, response times, domain renewals, hosting costs, and third-party charges are agreed separately. Custom ordering, booking systems, and advanced features are quoted individually.'))),
       h('section', { id: 'quote', className: 'wd-container wd-section wd-quote' }, h('div', null, h('p', { className: 'wd-eyebrow' }, 'LET’S TALK ABOUT YOUR WEBSITE'), h('h2', null, 'A fresh start.', h('br'), 'Or a better next step.'), h('p', { className: 'wd-lead' }, 'Tell us what you have in mind. We’ll help identify the right starting point and scope.'), h('a', { className: 'wd-text-link', href: `mailto:${EMAIL}` }, EMAIL)), h('div', { className: 'wd-intake' },
-        quotePackages.length > 0 && h('div', { className: 'wd-actions' },
+        quoteCatalog.length > 0 && h('div', { className: 'wd-actions' },
           h(Link, { className: 'wd-button', to: '/webdesign/dashboard?quote-path=build' }, 'Build a website'),
           h(Link, { className: 'wd-text-link', to: '/webdesign/dashboard?quote-path=improve' }, 'Improve my existing site')),
         h('h3', null, 'Start your website request'),
