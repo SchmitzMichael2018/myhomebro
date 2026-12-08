@@ -9,7 +9,7 @@
   overflow: hidden;
   border: 1px solid #d4dbd0;
   border-radius: 14px;
-  background: #fff;
+  background: #f8f4e8;
 }
 .wd-template-image {
   position: relative;
@@ -85,7 +85,7 @@
 }
 .wd-journey h3 { margin: 0 0 8px; font-size: 18px; }
 .wd-journey p { margin: 0; color: var(--wd-muted); }
-.wd-intake { padding: clamp(20px, 4vw, 36px); background: #fff; border: 1px solid #d4dbd0; border-radius: 14px; }
+.wd-intake { padding: clamp(20px, 4vw, 36px); background: #f8f4e8; border: 1px solid #d4dbd0; border-radius: 14px; }
 .wd-intake h3 { margin-top: 0; }
 .wd-intake details { margin-top: 22px; border-top: 1px solid #d4dbd0; padding-top: 14px; }
 .wd-intake summary { cursor: pointer; font-weight: 600; }
@@ -149,7 +149,7 @@
   padding: 20px;
   border: 1px solid #d4dbd0;
   border-radius: 14px;
-  background: #fff;
+  background: #f8f4e8;
   color: #172c30;
 }
 .wd-package-grid p { margin-top: 8px; }
