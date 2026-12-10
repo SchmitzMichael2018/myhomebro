@@ -297,7 +297,7 @@ export default function LandingPage() {
             right.
           </p>
 
-          <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
+          <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap">
             <button
               type="button"
               data-testid="landing-start-project-intake-button"
@@ -321,6 +321,13 @@ export default function LandingPage() {
             >
               Create an Account
             </button>
+            <a
+              href="/webdesign"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-300/45 bg-sky-300/10 px-6 py-4 text-base font-semibold text-sky-100 transition hover:border-sky-200/75 hover:bg-sky-300/20 focus:outline-none focus:ring-2 focus:ring-sky-300/60"
+            >
+              Web Design
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </a>
           </div>
           <button
             type="button"
