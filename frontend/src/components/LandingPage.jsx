@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import logo from '../assets/myhomebro_logo.png';
+import MyHomeBroWordmark from './MyHomeBroWordmark.jsx';
 import homeownerCardImage from '../assets/landing/homeowner-card.png';
 import contractorCardImage from '../assets/landing/contractor-card.png';
 import kitchenPreviewImage from '../assets/kitchen-preview.jpg';
@@ -163,7 +164,7 @@ export default function LandingPage() {
             />
             <div>
               <div className="text-2xl font-bold leading-tight tracking-tight">
-                MyHome<span className="text-amber-300">Bro</span>
+                <MyHomeBroWordmark />
               </div>
               <span className="block text-[10px] font-medium leading-tight text-sky-100/70 sm:text-xs">
                 Project Management · Web Design
@@ -335,8 +336,9 @@ export default function LandingPage() {
             </button>
             <a
               href="/webdesign"
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-300/45 bg-sky-300/10 px-6 py-4 text-base font-semibold text-sky-100 transition hover:border-sky-200/75 hover:bg-sky-300/20 focus:outline-none focus:ring-2 focus:ring-sky-300/60"
+              className="inline-flex items-center justify-center gap-3 rounded-xl border border-sky-300/45 bg-gradient-to-r from-sky-800 to-blue-700 px-6 py-4 text-base font-semibold text-white shadow-lg shadow-blue-950/35 transition hover:border-sky-200/75 hover:from-sky-700 hover:to-blue-600 focus:outline-none focus:ring-2 focus:ring-sky-300/60"
             >
+              <Monitor className="h-5 w-5" aria-hidden="true" />
               Web Design
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </a>
@@ -682,7 +684,7 @@ function RegistrationQrSection({ navigate }) {
 
 function InfoCard({ icon: Icon, title, text, href }) {
   return (
-    <div className={href ? 'col-span-2 bg-[#102447] p-4 sm:p-5 lg:col-span-1' : 'bg-[#0b1b35] p-4 sm:p-5'}>
+    <div className={`bg-[#0b1b35] p-4 sm:p-5${href ? ' col-span-2 lg:col-span-1' : ''}`}>
       <div className="flex items-center gap-2.5">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-blue-300/35 bg-blue-500/10 text-blue-200">
           <Icon className="h-5 w-5" aria-hidden="true" />
