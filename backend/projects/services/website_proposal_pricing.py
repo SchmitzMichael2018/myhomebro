@@ -13,6 +13,8 @@ def proposal_prices_from_cart(quote):
             for item in items if item["monthly_cents"]
         ],
         "tax_note": "",
+        "tax_rate_bps": None,
+        "taxable_base_cents": None,
     }
 
 
@@ -46,11 +48,28 @@ def confirmed_proposal_prices(value):
         raise ValueError("An included item cannot have a tax charge.")
     subtotal = sum(item["amount_cents"] for item in items)
     tax = sum(item["tax_cents"] for item in items)
+    rate = value.get("tax_rate_bps")
+    base = value.get("taxable_base_cents")
+    if type(rate) is not int or not 0 <= rate <= 10_000:
+        raise ValueError("Confirm the tax rate in basis points (100 basis points = 1%).")
+    if type(base) is not int or not 0 <= base <= subtotal:
+        raise ValueError("Confirm the taxable base in cents, up to the one-time subtotal.")
+    if tax != (base * rate + 5_000) // 10_000:
+        raise ValueError("The line taxes must add up to the confirmed rate applied to the taxable base.")
     total = subtotal + tax
     if not 50 <= total < 100_000_000:
         raise ValueError("Confirm a one-time total of at least $0.50 within Stripe's USD limit.")
     return {"items": items, "monthly": monthly, "tax_note": note,
-            "subtotal_cents": subtotal, "tax_cents": tax, "total_cents": total}
+            "subtotal_cents": subtotal, "tax_cents": tax, "total_cents": total,
+            "tax_rate_bps": rate, "taxable_base_cents": base}
+
+
+def sales_tax_label(pricing):
+    rate = pricing.get("tax_rate_bps")
+    base = pricing.get("taxable_base_cents")
+    if rate is None or base is None:
+        return "Sales tax"
+    return f"Sales tax ({rate / 100:g}% on ${base / 100:,.2f})"
 
 
 def website_receipt(pricing):
@@ -60,7 +79,7 @@ def website_receipt(pricing):
     lines = [f'{item["name"]}: {money(item["amount_cents"])}' for item in pricing["items"]]
     lines.extend([
         f'One-time subtotal: {money(pricing["subtotal_cents"])}',
-        f'Sales tax: {money(pricing["tax_cents"])} ({pricing["tax_note"]})',
+        f'{sales_tax_label(pricing)}: {money(pricing["tax_cents"])} ({pricing["tax_note"]})',
         f'Total paid: {money(pricing["total_cents"])}',
     ])
     if pricing["monthly"]:

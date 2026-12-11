@@ -42,11 +42,63 @@ class WebsiteServiceTests(TestCase):
         self.base = "/api/projects/website-service-projects/"
 
     def create(self, **extra):
-        payload = {"business_name": "Example Kitchen", "business_type": "restaurant", "template_id": "restaurant-food"}
+        payload = {"business_name": "Example Kitchen", "business_type": "restaurant",
+                   "template_id": "restaurant-food", "business_locations": "San Antonio, TX"}
         payload.update(extra)
         response = self.client.post(self.base, payload, format="json")
         self.assertEqual(response.status_code, 201, response.data)
         return response.data
+
+    @override_settings(WEBSITE_QUOTE_CART_ENABLED=True, DEPLOYMENT_ENVIRONMENT="staging")
+    @patch("projects.views.website_service.queue_website_notification")
+    @patch("projects.views.website_service.queue_website_request_owner_sms")
+    def test_business_locations_are_required_only_on_submission_and_visible_to_staff(self, sms, email):
+        admin = WebsiteServiceProjectAdmin(WebsiteServiceProject, AdminSite())
+        request = RequestFactory().get("/")
+        request.user = self.owner
+        for path, selections, subtotal in [
+            ("build", ["multi-page", "menu-entry", "action-tracking", "care"], 115000),
+            ("improve", ["hosted-checkout", "care"], 25000),
+        ]:
+            for answer in ("San Antonio, TX", "Tulsa, OK", "San Antonio, TX\nTulsa, OK", "Not sure yet"):
+                with self.subTest(path=path, answer=answer):
+                    draft = self.create(
+                        quote_path=path, quote_items=selections, business_locations="",
+                        current_website="https://example.test/" if path == "improve" else "",
+                        description="Build or improve our site.", contact_details="Contact on file.",
+                    )
+                    url = f'{self.base}{draft["id"]}/'
+                    rejected = self.client.post(url + "submit/")
+                    self.assertEqual(rejected.status_code, 400)
+                    self.assertIn("business locations", rejected.data["detail"])
+                    self.assertEqual(self.client.get(url).data["status"], "brief")
+                    saved = self.client.patch(url, {"business_locations": answer}, format="json")
+                    self.assertEqual(saved.status_code, 200, saved.data)
+                    reopened = self.client.get(url).data
+                    self.assertEqual(reopened["business_locations"], answer)
+                    self.assertEqual(reopened["quote_snapshot"], draft["quote_snapshot"])
+                    self.assertEqual(reopened["quote_snapshot"]["one_time_cents"], subtotal)
+                    self.assertEqual(reopened["quote_snapshot"]["monthly_cents"], 4900)
+
+                    submitted = self.client.post(url + "submit/")
+                    self.assertEqual(submitted.status_code, 200, submitted.data)
+                    self.assertEqual(submitted.data["status"], "review")
+                    self.assertEqual(submitted.data["quote_snapshot"], draft["quote_snapshot"])
+                    project = WebsiteServiceProject.objects.get(pk=draft["id"])
+                    staff_answer = admin.business_locations_review(project)
+                    self.assertIn(answer, staff_answer)
+                    self.assertEqual("Staff follow-up needed" in staff_answer, answer == "Not sure yet")
+                    fields = admin.get_fields(request, project)
+                    self.assertLess(fields.index("business_locations_review"), fields.index("proposal_deliverables"))
+
+    def test_existing_submitted_request_with_no_business_locations_stays_valid(self):
+        draft = self.create(business_locations="")
+        WebsiteServiceProject.objects.filter(pk=draft["id"]).update(status="review")
+        url = f'{self.base}{draft["id"]}/'
+        response = self.client.post(url + "submit/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "review")
+        self.assertEqual(response.data["business_locations"], "")
 
     def prepare_checkout(self, project, session_id="cs_test_expected", price_cents=150000):
         project.proposal_deliverables = "Five-page responsive website and content setup"
@@ -532,18 +584,23 @@ class WebsiteServiceTests(TestCase):
     def test_itemized_checkout_and_receipt_match_staff_confirmed_total(self, create_session):
         from projects.services.website_proposal_pricing import confirmed_proposal_prices, proposal_prices_from_cart
 
-        for index, (menu_price, menu_tax, total, note) in enumerate([
-            (12000, 0, 115000, "Fictional no-tax scenario"),
-            (11000, 725, 114725, "Fictional tax scenario: menu data entry only"),
+        for index, (menu_price, tax, base, rate, total, label) in enumerate([
+            (12000, 0, 0, 0, 115000, "Sales tax (0% on $0.00)"),
+            (11000, 7508, 91000, 825, 121508, "Sales tax (8.25% on $910.00)"),
+            (12000, 7590, 92000, 825, 122590, "Sales tax (8.25% on $920.00)"),
         ]):
-            with self.subTest(tax=menu_tax):
+            with self.subTest(tax=tax):
                 draft = self.create(quote_items=["multi-page", "menu-entry", "action-tracking", "care"])
                 project = WebsiteServiceProject.objects.get(pk=draft["id"])
                 self.assertEqual(project.quote_snapshot["one_time_cents"], 115000)
                 pricing = proposal_prices_from_cart(project.quote_snapshot)
                 menu = next(item for item in pricing["items"] if item["name"] == "Menu data entry")
-                menu.update(amount_cents=menu_price, tax_cents=menu_tax)
-                pricing["tax_note"] = note
+                menu["amount_cents"] = menu_price
+                pricing["items"][0]["tax_cents"] = tax
+                pricing.update(tax_note="Fictional tax determination", tax_rate_bps=rate, taxable_base_cents=base)
+                if tax:
+                    with self.assertRaisesRegex(ValueError, "must add up"):
+                        confirmed_proposal_prices({**pricing, "taxable_base_cents": 0})
                 pricing = confirmed_proposal_prices(pricing)
                 with patch("projects.admin_website_service.queue_website_notification"):
                     self.revise_in_admin(
@@ -561,7 +618,9 @@ class WebsiteServiceTests(TestCase):
                 request = create_session.call_args.kwargs
                 self.assertEqual(request["mode"], "payment")
                 self.assertEqual([line["price_data"]["unit_amount"] for line in request["line_items"]],
-                                 [95000, menu_price, 8000] + ([menu_tax] if menu_tax else []))
+                                 [95000, menu_price, 8000] + ([tax] if tax else []))
+                if tax:
+                    self.assertEqual(request["line_items"][-1]["price_data"]["product_data"]["name"], label)
                 project.refresh_from_db()
                 self.assertEqual(project.accepted_pricing, pricing)
                 event = dict(id=create_session.return_value.id, metadata=request["metadata"],
@@ -576,7 +635,7 @@ class WebsiteServiceTests(TestCase):
                     self.assertEqual(notify.call_count, 2)
                     receipt = notify.call_args_list[0].args[3]
                     self.assertIn(f"Total paid: ${total / 100:,.2f}", receipt)
-                    self.assertIn(f"Sales tax: ${menu_tax / 100:,.2f}", receipt)
+                    self.assertIn(f"{label}: ${tax / 100:,.2f}", receipt)
                 project.refresh_from_db()
                 self.assertEqual(project.paid_at, first_paid_at)
                 self.assertEqual(project.paid_amount_cents, total)

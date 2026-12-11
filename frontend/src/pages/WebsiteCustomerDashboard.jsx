@@ -9,22 +9,25 @@ import RestaurantMenuEditor from '../components/RestaurantMenuEditor.jsx';
 import WebsiteQuoteCart from '../components/WebsiteQuoteCart.jsx';
 
 const h = React.createElement;
+const proposalMoney = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
 
 function ProposalPriceBreakdown({ pricing, paid }) {
-  const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+  const taxDetails = Number.isInteger(pricing.tax_rate_bps)
+    ? ` (${pricing.tax_rate_bps / 100}% on ${proposalMoney(pricing.taxable_base_cents)})`
+    : '';
   return h('div', null,
-    h('ul', null, ...pricing.items.map((item, index) =>
-      h('li', { key: index }, item.name, ' — ', item.amount_cents ? money(item.amount_cents) : 'Included'))),
+    h('ul', null, pricing.items.map((item, index) =>
+      h('li', { key: index }, item.name, ': ', item.amount_cents ? proposalMoney(item.amount_cents) : 'Included'))),
     h('dl', null,
-      h('dt', null, 'One-time subtotal'), h('dd', null, money(pricing.subtotal_cents)),
-      h('dt', null, 'Sales tax'), h('dd', null, money(pricing.tax_cents), ' · ', pricing.tax_note),
-      h('dt', null, paid ? 'Total paid' : 'Total due'), h('dd', null, money(pricing.total_cents))),
-    pricing.monthly.length > 0 && h('div', null, h('p', null, 'Optional monthly services · separate from this payment'),
-      h('ul', null, ...pricing.monthly.map((item, index) =>
-        h('li', { key: index }, item.name, ' — ', money(item.amount_cents), '/month')))));
+      h('dt', null, 'One-time subtotal'), h('dd', null, proposalMoney(pricing.subtotal_cents)),
+      h('dt', null, 'Sales tax'), h('dd', null, proposalMoney(pricing.tax_cents), taxDetails, ' · ', pricing.tax_note),
+      h('dt', null, paid ? 'Total paid' : 'Total due'), h('dd', null, proposalMoney(pricing.total_cents))),
+    pricing.monthly.length > 0 && h('div', null, h('p', null, 'Optional monthly services'),
+      h('ul', null, pricing.monthly.map((item, index) =>
+        h('li', { key: index }, item.name, ': ', proposalMoney(item.amount_cents), '/month')))));
 }
 
-const emptyBrief = template => ({ business_name: '', business_type: template?.type === 'Restaurant' ? 'restaurant' : 'contractor', template_id: template?.id || '', current_website: '', description: '', services: '', contact_details: '', design_notes: '' });
+const emptyBrief = template => ({ business_name: '', business_type: template?.type === 'Restaurant' ? 'restaurant' : 'contractor', template_id: template?.id || '', current_website: '', business_locations: '', description: '', services: '', contact_details: '', design_notes: '' });
 const businessTypes = [['contractor', 'Contractor'], ['restaurant', 'Restaurant'], ['other', 'Other business']];
 const businessTypeOptions = () => businessTypes.map(([value, title]) => h('option', { key: value, value }, title));
 const eligibleQuoteItems = (ids, catalog, path, businessType) => [...new Set(ids)].filter(id =>
@@ -192,6 +195,7 @@ function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalyt
     h(options.rows ? 'textarea' : 'input', { name, value: brief[name], onChange: change, maxLength: 8000, ...options, wide: undefined }));
   const currentStep = Math.max(0, steps.indexOf(project?.status || 'brief'));
   const template = findWebsiteTemplate(brief.template_id);
+  const hasBusinessLocations = Boolean(brief.business_locations.trim());
   const proposalReady = Boolean(project?.proposal_sent_at);
   const quoteEditable = catalog.length > 0 && !proposalReady && (!project || project.status === 'brief');
   const paymentStatus = project?.payment_status;
@@ -247,8 +251,10 @@ function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalyt
             project?.next_step && h('p', null, project.next_step),
             h('div', { className: 'wcd-actions' },
               reviewProposal && h('a', { className: 'wcd-primary', href: '#wcd-proposal' }, 'Go to proposal'),
-              !reviewProposal && project?.status === 'brief' && h('button', { className: 'wcd-primary', disabled: busy || dirty, onClick: () => run(async () => { const { data } = await api.post(`${endpoint}${project.id}/submit/`); receive(data); setNotice('Your website request was sent to MyHomeBro for review.'); }) }, project.quote_snapshot?.path || project.quote_snapshot?.items?.length ? 'Request a quote' : 'Send request for review'),
+              !reviewProposal && project?.status === 'brief' && h('button', { className: 'wcd-primary', disabled: busy || dirty || !hasBusinessLocations, onClick: () => run(async () => { const { data } = await api.post(`${endpoint}${project.id}/submit/`); receive(data); setNotice('Your website request was sent to MyHomeBro for review.'); }) }, project.quote_snapshot?.path || project.quote_snapshot?.items?.length ? 'Request a quote' : 'Send request for review'),
               !project && h('a', { href: '#wcd-brief', className: 'wcd-primary' }, 'Start your website request'),
+              project?.status === 'brief' && !hasBusinessLocations && h('small', null,
+                h('a', { href: '#wcd-business-locations' }, 'Add business locations'), ' or enter “Not sure yet” before sending your request.'),
               !proposalReady && project?.status === 'brief' && dirty && h('small', null, 'Save your changes before sending your request.')),
             !proposalReady && (!project || project.status === 'brief') && h('small', null, 'Saving or sending your request is free. You can review your proposal and message us in this workspace.')),
           project?.business_type === 'restaurant' && h(RestaurantMenuEditor, { key: project.id, projectId: project.id, onDirtyChange: setMenuDirty }),
@@ -265,6 +271,13 @@ function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalyt
                 h('label', { className: 'wcd-wide' }, h('span', null, 'Starting design'), h('small', { id: 'wcd-design-help' }, 'Demos show sample businesses. We’ll tailor the design to your brand, content, and agreed features.'), h('select', { name: 'template_id', 'aria-describedby': 'wcd-design-help', value: brief.template_id, onChange: change }, h('option', { value: '' }, 'Help me choose'), ...WEBSITE_TEMPLATES.map(row => h('option', { key: row.id, value: row.id }, `${row.type} — ${row.name}`)))),
                 field('Current website (optional)', 'current_website', { type: 'url', placeholder: 'https://', wide: true, maxLength: 200 }),
                 field('What do you want your website to do?', 'description', { rows: 4, wide: true, placeholder: 'New website or updates? Tell us your goals, preferred pages, and what customers should be able to do.' }),
+                h('label', { className: 'wcd-wide' },
+                  h('span', null, 'Which business locations will this website serve?'),
+                  h('small', { id: 'wcd-business-locations-help' }, 'List the city and state for each location this website will serve. If you don’t have a storefront, tell us where your business is based and the areas it serves. No street address needed.'),
+                  h('textarea', { id: 'wcd-business-locations', name: 'business_locations', rows: 3, maxLength: 2000,
+                    'aria-describedby': 'wcd-business-locations-help wcd-business-locations-required',
+                    value: brief.business_locations, onChange: change }),
+                  h('small', { id: 'wcd-business-locations-required' }, 'Required before submitting. Enter “Not sure yet” if you need us to follow up.')),
                 field('Services, menu, or business description', 'services', { rows: 4, wide: true, placeholder: 'Services and service areas, or menu items, hours, and location.' }),
                 field('Public business contact information', 'contact_details', { rows: 3, wide: true, maxLength: 3000, placeholder: 'The business phone, email, address, and social links you want shown on your website.' }),
                 field('Look, feel, and other requests', 'design_notes', { rows: 3, wide: true, placeholder: 'Colors, reference websites, features, timing, budget, and maintenance preferences. Please do not share passwords.' }),

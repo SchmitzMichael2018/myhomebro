@@ -12,6 +12,7 @@ import {
   Download,
   Menu,
   MessageSquareText,
+  Monitor,
   ShieldCheck,
   Sparkles,
   QrCode,
@@ -20,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import logo from '../assets/myhomebro_logo.png';
+import MyHomeBroWordmark from './MyHomeBroWordmark.jsx';
 import homeownerCardImage from '../assets/landing/homeowner-card.png';
 import contractorCardImage from '../assets/landing/contractor-card.png';
 import kitchenPreviewImage from '../assets/kitchen-preview.jpg';
@@ -51,6 +53,12 @@ const platformHighlights = [
     icon: ClipboardList,
     title: 'Agreements and records',
     text: 'Keep documents, decisions, and project history together.',
+  },
+  {
+    icon: Monitor,
+    title: 'Web Design for Small Businesses',
+    text: 'Get a mobile-friendly website for your contracting business, restaurant, or shop. We can build a new site or improve the one you have.',
+    href: '/webdesign',
   },
 ];
 
@@ -154,8 +162,13 @@ export default function LandingPage() {
               alt="MyHomeBro"
               className="h-10 w-10 rounded-xl object-cover shadow-lg shadow-blue-950/30"
             />
-            <div className="text-2xl font-bold tracking-tight">
-              MyHome<span className="text-amber-300">Bro</span>
+            <div>
+              <div className="text-2xl font-bold leading-tight tracking-tight">
+                <MyHomeBroWordmark />
+              </div>
+              <span className="block text-[10px] font-medium leading-tight text-sky-100/70 sm:text-xs">
+                Project Management · Web Design
+              </span>
             </div>
           </button>
 
@@ -297,7 +310,7 @@ export default function LandingPage() {
             right.
           </p>
 
-          <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
+          <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap">
             <button
               type="button"
               data-testid="landing-start-project-intake-button"
@@ -321,6 +334,14 @@ export default function LandingPage() {
             >
               Create an Account
             </button>
+            <a
+              href="/webdesign"
+              className="inline-flex items-center justify-center gap-3 rounded-xl border border-sky-300/45 bg-gradient-to-r from-sky-800 to-blue-700 px-6 py-4 text-base font-semibold text-white shadow-lg shadow-blue-950/35 transition hover:border-sky-200/75 hover:from-sky-700 hover:to-blue-600 focus:outline-none focus:ring-2 focus:ring-sky-300/60"
+            >
+              <Monitor className="h-5 w-5" aria-hidden="true" />
+              Web Design
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </a>
           </div>
           <button
             type="button"
@@ -614,7 +635,7 @@ function PlatformStrip() {
   return (
     <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
       <div className="overflow-hidden rounded-3xl border border-white/16 bg-slate-950/18 shadow-2xl shadow-slate-950/18 backdrop-blur">
-        <div className="grid grid-cols-2 gap-0 divide-x divide-y divide-white/10 md:grid-cols-4 md:divide-y-0">
+        <div className="grid grid-cols-2 gap-px bg-white/10 lg:grid-cols-5">
           {platformHighlights.map((item) => (
             <InfoCard key={item.title} {...item} />
           ))}
@@ -661,14 +682,20 @@ function RegistrationQrSection({ navigate }) {
   );
 }
 
-function InfoCard({ icon: Icon, title, text }) {
+function InfoCard({ icon: Icon, title, text, href }) {
   return (
-    <div className="bg-slate-950/18 p-4 sm:p-5">
+    <div className={`bg-[#0b1b35] p-4 sm:p-5${href ? ' col-span-2 lg:col-span-1' : ''}`}>
       <div className="flex items-center gap-2.5">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-blue-300/35 bg-blue-500/10 text-blue-200">
           <Icon className="h-5 w-5" aria-hidden="true" />
         </div>
-        <div className="font-semibold text-white">{title}</div>
+        {href ? (
+          <a href={href} className="rounded-sm font-semibold text-sky-100 underline decoration-sky-300/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-300">
+            {title} <ArrowRight className="inline h-4 w-4" aria-hidden="true" />
+          </a>
+        ) : (
+          <div className="font-semibold text-white">{title}</div>
+        )}
       </div>
       <p className="mt-2 text-xs leading-5 text-sky-50/68 sm:text-sm">{text}</p>
     </div>

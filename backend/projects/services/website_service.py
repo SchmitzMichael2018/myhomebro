@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from projects.models_website_service import WebsiteServiceEvent, WebsiteServiceProject
 from projects.services.invites_delivery import send_postmark_email
-from projects.services.website_proposal_pricing import website_receipt
+from projects.services.website_proposal_pricing import sales_tax_label, website_receipt
 from projects.services.sms_service import normalize_phone_to_e164, send_compliant_sms
 
 log = logging.getLogger(__name__)
@@ -254,7 +254,7 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
             for item in checkout_pricing["items"] if item["amount_cents"]
         ]
         if checkout_pricing["tax_cents"]:
-            lines.append(("Sales tax", checkout_pricing["tax_cents"]))
+            lines.append((sales_tax_label(checkout_pricing), checkout_pricing["tax_cents"]))
         if sum(amount for _, amount in lines) != checkout_price_cents:
             raise ProposalChanged()
     else:
