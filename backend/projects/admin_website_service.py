@@ -94,9 +94,25 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
     readonly_fields = (
         "created_at", "updated_at", *PAYMENT_FIELDS, "final_approved_at", "menu_public_id",
         "menu_draft", "menu_revision", "menu_published", "menu_published_revision", "menu_published_at",
-        "quote_snapshot", "quote_cart_handoff",
+        "quote_snapshot", "quote_cart_handoff", "business_locations_review",
     )
     inlines = [WebsiteMaterialInline, WebsiteRequestInline, WebsiteEventInline]
+
+    def get_fields(self, request, obj=None):
+        fields = list(super().get_fields(request, obj))
+        fields.remove("business_locations")
+        fields.remove("business_locations_review")
+        fields.insert(fields.index("current_website") + 1, "business_locations_review")
+        return fields
+
+    @admin.display(description="Business locations served")
+    def business_locations_review(self, obj):
+        answer = (obj.business_locations if obj else "").strip()
+        if not answer:
+            return "No answer recorded."
+        if answer.casefold().rstrip(".!?") == "not sure yet":
+            return format_html("{} — <strong>Staff follow-up needed</strong>", answer)
+        return format_html('<div style="white-space: pre-line">{}</div>', answer)
 
     @staticmethod
     def can_prefill_quote(obj):

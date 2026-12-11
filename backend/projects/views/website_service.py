@@ -80,7 +80,7 @@ class ProjectSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = WebsiteServiceProject
-        fields = ["id", "business_name", "business_type", "template_id", "current_website", "description", "services", "contact_details", "design_notes", "status", "status_label", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at", "materials", "requests"]
+        fields = ["id", "business_name", "business_type", "template_id", "current_website", "description", "business_locations", "services", "contact_details", "design_notes", "status", "status_label", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at", "materials", "requests"]
         read_only_fields = ["id", "status", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at"]
 
         fields += ["quote_items", "quote_path", "existing_analytics", "quote_snapshot"]
@@ -169,6 +169,10 @@ class WebsiteServiceProjectViewSet(ModelViewSet):
         with transaction.atomic():
             project = get_object_or_404(self.get_queryset().select_for_update(), pk=pk)
             if project.status == "brief":
+                if not project.business_locations.strip():
+                    raise serializers.ValidationError({
+                        "detail": "Tell us which business locations your website will serve, or enter Not sure yet."
+                    })
                 if not project.description.strip() or not project.contact_details.strip():
                     raise serializers.ValidationError({"detail": "Add your website goals and public business contact information before submitting."})
                 if project.quote_snapshot.get("path") == "improve" and not project.current_website:
