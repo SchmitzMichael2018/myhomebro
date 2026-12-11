@@ -31,6 +31,7 @@ class WebsiteServiceProject(models.Model):
     template_id = models.CharField(max_length=50, blank=True)
     current_website = models.URLField(blank=True)
     description = models.TextField(max_length=8000, blank=True)
+    business_locations = models.TextField(max_length=2000, blank=True)
     services = models.TextField(max_length=8000, blank=True)
     quote_snapshot = models.JSONField(default=dict, blank=True)
     contact_details = models.TextField(max_length=3000, blank=True)
