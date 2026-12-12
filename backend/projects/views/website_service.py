@@ -15,7 +15,7 @@ from rest_framework.throttling import UserRateThrottle
 from rest_framework.viewsets import ModelViewSet
 
 from projects.models_website_service import WebsiteServiceMaterial, WebsiteServiceProject, WebsiteServiceRequest
-from projects.services.website_service import ProposalChanged, create_checkout_session, proposal_fingerprint, queue_website_notification, queue_website_request_owner_sms
+from projects.services.website_service import ProposalChanged, create_checkout_session, proposal_fingerprint, queue_website_notification, queue_website_request_owner_sms, website_checkout_available
 from projects.services.website_quote import catalog, snapshot
 
 TEMPLATES = {"contractor-showcase", "contractor-local", "contractor-premium", "restaurant-food", "restaurant-local", "restaurant-dining"}
@@ -124,7 +124,7 @@ class ProjectSerializer(serializers.ModelSerializer):
 
     def get_checkout_eligible(self, obj):
         return bool(
-            settings.DEPLOYMENT_ENVIRONMENT != "production"
+            website_checkout_available(obj)
             and obj.has_complete_proposal and obj.proposal_sent_at and obj.payment_status != "paid"
         )
 
