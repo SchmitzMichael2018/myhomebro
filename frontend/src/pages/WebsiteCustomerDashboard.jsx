@@ -9,6 +9,24 @@ import RestaurantMenuEditor from '../components/RestaurantMenuEditor.jsx';
 import WebsiteQuoteCart from '../components/WebsiteQuoteCart.jsx';
 
 const h = React.createElement;
+const proposalMoney = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+
+function ProposalPriceBreakdown({ pricing, paid }) {
+  const taxDetails = Number.isInteger(pricing.tax_rate_bps)
+    ? ` (${pricing.tax_rate_bps / 100}% on ${proposalMoney(pricing.taxable_base_cents)})`
+    : '';
+  return h('div', null,
+    h('ul', null, pricing.items.map((item, index) =>
+      h('li', { key: index }, item.name, ': ', item.amount_cents ? proposalMoney(item.amount_cents) : 'Included'))),
+    h('dl', null,
+      h('dt', null, 'One-time subtotal'), h('dd', null, proposalMoney(pricing.subtotal_cents)),
+      h('dt', null, 'Sales tax'), h('dd', null, proposalMoney(pricing.tax_cents), taxDetails, ' · ', pricing.tax_note),
+      h('dt', null, paid ? 'Total paid' : 'Total due'), h('dd', null, proposalMoney(pricing.total_cents))),
+    pricing.monthly.length > 0 && h('div', null, h('p', null, 'Optional monthly services'),
+      h('ul', null, pricing.monthly.map((item, index) =>
+        h('li', { key: index }, item.name, ': ', proposalMoney(item.amount_cents), '/month')))));
+}
+
 const emptyBrief = template => ({ business_name: '', business_type: template?.type === 'Restaurant' ? 'restaurant' : 'contractor', template_id: template?.id || '', current_website: '', business_locations: '', description: '', services: '', contact_details: '', design_notes: '' });
 const businessTypes = [['contractor', 'Contractor'], ['restaurant', 'Restaurant'], ['other', 'Other business']];
 const businessTypeOptions = () => businessTypes.map(([value, title]) => h('option', { key: value, value }, title));
@@ -279,7 +297,9 @@ function Workspace({ catalog, initialQuote, newQuote, initialPath, initialAnalyt
                 project?.final_approved_at && h('p', { className: 'wcd-approval' }, '✓ Final design approved. Publication is coordinated separately.')),
               h('section', { className: 'wcd-card', id: 'wcd-proposal' }, h('p', { className: 'wcd-eyebrow' }, 'PROPOSAL'), h('h2', null, proposalReady ? 'Your website proposal' : 'Your proposal will appear here'),
                 project?.proposal_sent_at ? h(React.Fragment, null,
-                  h('p', { className: 'wcd-price' }, new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format((project.quoted_price_cents || 0) / 100)),
+                  project.proposal_pricing?.items
+                    ? h(ProposalPriceBreakdown, { pricing: project.accepted_pricing?.items ? project.accepted_pricing : project.proposal_pricing, paid: paymentStatus === 'paid' })
+                    : h('p', { className: 'wcd-price' }, new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format((project.quoted_price_cents || 0) / 100)),
                   h('h3', null, 'What’s included'), h('p', { className: 'wcd-prewrap' }, project.proposal_deliverables),
                   h('details', null, h('summary', null, 'Website service terms'), h('p', { className: 'wcd-prewrap' }, project.service_terms)),
                   h('details', null, h('summary', null, 'Cancellation & refund terms'), h('p', { className: 'wcd-prewrap' }, project.refund_terms)),

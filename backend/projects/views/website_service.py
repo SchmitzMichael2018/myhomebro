@@ -15,7 +15,7 @@ from rest_framework.throttling import UserRateThrottle
 from rest_framework.viewsets import ModelViewSet
 
 from projects.models_website_service import WebsiteServiceMaterial, WebsiteServiceProject, WebsiteServiceRequest
-from projects.services.website_service import ProposalChanged, create_checkout_session, proposal_fingerprint, queue_website_notification, queue_website_request_owner_sms
+from projects.services.website_service import ProposalChanged, create_checkout_session, proposal_fingerprint, queue_website_notification, queue_website_request_owner_sms, website_checkout_available
 from projects.services.website_quote import catalog, snapshot
 
 TEMPLATES = {"contractor-showcase", "contractor-local", "contractor-premium", "restaurant-food", "restaurant-local", "restaurant-dining"}
@@ -83,7 +83,8 @@ class ProjectSerializer(serializers.ModelSerializer):
         fields = ["id", "business_name", "business_type", "template_id", "current_website", "description", "business_locations", "services", "contact_details", "design_notes", "status", "status_label", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at", "materials", "requests"]
         read_only_fields = ["id", "status", "next_step", "preview_url", "live_url", "proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_sent_at", "terms_accepted_at", "payment_status", "paid_at", "final_approved_at", "checkout_eligible", "proposal_fingerprint", "created_at", "updated_at"]
 
-        fields += ["quote_items", "quote_path", "existing_analytics", "quote_snapshot"]
+        fields += ["quote_items", "quote_path", "existing_analytics", "quote_snapshot", "proposal_pricing", "accepted_pricing", "paid_amount_cents"]
+        read_only_fields += ["proposal_pricing", "accepted_pricing", "paid_amount_cents"]
 
     def validate(self, attrs):
         path = attrs.pop("quote_path", None)
@@ -123,7 +124,7 @@ class ProjectSerializer(serializers.ModelSerializer):
 
     def get_checkout_eligible(self, obj):
         return bool(
-            settings.DEPLOYMENT_ENVIRONMENT != "production"
+            website_checkout_available(obj)
             and obj.has_complete_proposal and obj.proposal_sent_at and obj.payment_status != "paid"
         )
 

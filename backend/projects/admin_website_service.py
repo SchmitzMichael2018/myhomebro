@@ -12,14 +12,15 @@ from django.utils.html import format_html
 
 from .models_website_service import WebsiteServiceEvent, WebsiteServiceMaterial, WebsiteServiceProject, WebsiteServiceRequest
 from .services.website_service import expire_checkout_for_revision, queue_website_notification
+from .services.website_proposal_pricing import confirmed_proposal_prices, proposal_prices_from_cart
 from .services.website_quote import proposal_scope, quote_estimate
 
 
-PROPOSAL_FIELDS = ("proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents")
+PROPOSAL_FIELDS = ("proposal_deliverables", "service_terms", "refund_terms", "quoted_price_cents", "proposal_pricing")
 PAYMENT_FIELDS = (
     "proposal_sent_at", "terms_accepted_at", "paid_at", "payment_status", "stripe_checkout_session_id",
     "checkout_proposal_fingerprint", "checkout_attempt_token", "checkout_attempt_started_at",
-    "stripe_payment_intent_id",
+    "stripe_payment_intent_id", "accepted_pricing", "paid_amount_cents",
 )
 REVISION_REVIEW_EVENT = "payment_revision_review"
 
@@ -78,11 +79,21 @@ class WebsiteServiceProjectForm(forms.ModelForm):
         model = WebsiteServiceProject
         fields = "__all__"
         help_texts = {
+            "proposal_pricing": "Confirm each one-time amount and applicable tax in cents. Confirm tax_rate_bps (100 basis points = 1%) and taxable_base_cents, using zero where appropriate, and record the determination in tax_note. Monthly lines are optional and excluded from Checkout. The confirmed total overrides the legacy quoted price.",
             "next_step": "Tell the customer who acts next, what they should do, and when they can expect an update.",
             "proposal_deliverables": "List the pages, features, and handoff included at this price. Call out any exclusions.",
             "service_terms": "Confirm timing, customer materials, revision rounds, launch approval, and who pays for hosting, domain, and ongoing care.",
             "refund_terms": "State how to request cancellation, what is refundable at each stage, and the timing for approved refunds.",
         }
+
+    def clean_proposal_pricing(self):
+        value = self.cleaned_data["proposal_pricing"]
+        if not value:
+            return {}
+        try:
+            return confirmed_proposal_prices(value)
+        except ValueError as error:
+            raise forms.ValidationError(str(error)) from error
 
 
 @admin.register(WebsiteServiceProject)
@@ -139,6 +150,7 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
                 self.initial["proposal_deliverables"] = proposal_scope(obj.quote_snapshot, obj.description)
+                self.initial["proposal_pricing"] = proposal_prices_from_cart(obj.quote_snapshot)
 
         return QuotePreviewForm
 
@@ -169,6 +181,8 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
                 if not proposal_changed or field not in form.changed_data:
                     setattr(obj, field, getattr(previous, field))
 
+        if obj.proposal_pricing:
+            obj.quoted_price_cents = obj.proposal_pricing["total_cents"]
         if proposal_changed or (not previous and obj.has_complete_proposal):
             obj.proposal_sent_at = timezone.now() if obj.has_complete_proposal else None
             obj.payment_status = "checkout" if obj.has_complete_proposal else "not_ready"
@@ -177,6 +191,7 @@ class WebsiteServiceProjectAdmin(admin.ModelAdmin):
             obj.checkout_attempt_token = ""
             obj.checkout_attempt_started_at = None
             obj.terms_accepted_at = None
+            obj.accepted_pricing = {}
         super().save_model(request, obj, form, change)
         if obj.proposal_sent_at and (not previous or obj.proposal_sent_at != previous.proposal_sent_at):
             queue_website_notification(obj, "proposal_available", "Your website proposal is ready", "Review your proposal in your dashboard and send us a message if you’d like to discuss the scope or next steps.", "customer")

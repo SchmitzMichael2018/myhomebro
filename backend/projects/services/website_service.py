@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from projects.models_website_service import WebsiteServiceEvent, WebsiteServiceProject
 from projects.services.invites_delivery import send_postmark_email
+from projects.services.website_proposal_pricing import sales_tax_label, website_receipt
 from projects.services.sms_service import normalize_phone_to_e164, send_compliant_sms
 
 log = logging.getLogger(__name__)
@@ -127,6 +128,8 @@ def proposal_fingerprint(project):
         "refund_terms": project.refund_terms,
         "proposal_sent_at": project.proposal_sent_at.isoformat() if project.proposal_sent_at else "",
     }
+    if project.proposal_pricing:
+        payload["pricing"] = project.proposal_pricing
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -136,9 +139,9 @@ def _session_value(session, name, default=None):
     return getattr(session, name, default)
 
 
-def _expire_checkout_session(stripe, session_id):
+def _expire_checkout_session(stripe, session_id, api_key):
     try:
-        stripe.checkout.Session.expire(session_id)
+        stripe.checkout.Session.expire(session_id, api_key=api_key)
         return True
     except Exception:
         log.exception("Could not expire superseded website Checkout session %s", session_id)
@@ -147,10 +150,25 @@ def _expire_checkout_session(stripe, session_id):
 
 def _website_checkout_api_key():
     stripe_key = str(getattr(settings, "STRIPE_SECRET_KEY", "") or "").strip()
-    allow_live = bool(getattr(settings, "WEBSITE_SERVICE_STRIPE_LIVE_ENABLED", False))
-    if not stripe_key or (not stripe_key.startswith(("sk_test_", "rk_test_")) and not allow_live):
-        raise ValueError("Website checkout is unavailable until Stripe test mode is configured.")
-    return stripe_key
+    if settings.DEPLOYMENT_ENVIRONMENT == "production":
+        if (settings.WEBSITE_SERVICE_STRIPE_LIVE_ENABLED and settings.STRIPE_ENABLED
+                and stripe_key.startswith(("sk_live_", "rk_live_"))):
+            return stripe_key
+    elif stripe_key.startswith(("sk_test_", "rk_test_")):
+        return stripe_key
+    raise ValueError("Website checkout is unavailable. Contact MyHomeBro about your proposal.")
+
+
+def website_checkout_available(project):
+    if settings.DEPLOYMENT_ENVIRONMENT != "production":
+        return True
+    if not project.proposal_pricing.get("items"):
+        return False
+    try:
+        _website_checkout_api_key()
+    except ValueError:
+        return False
+    return True
 
 
 def expire_checkout_for_revision(session_id):
@@ -184,26 +202,25 @@ class ProposalChanged(ValueError):
 
 
 def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
-    if settings.DEPLOYMENT_ENVIRONMENT == "production":
-        raise ValueError("Website checkout is unavailable. Contact MyHomeBro about your proposal.")
+    stripe_key = _website_checkout_api_key()
     if not terms_accepted:
         raise ValueError("Accept the displayed proposal, service terms, and refund terms before checkout.")
     if not isinstance(accepted_fingerprint, str) or not accepted_fingerprint:
         raise ValueError("Reload the proposal and accept the displayed terms before checkout.")
 
-    stripe_key = _website_checkout_api_key()
-
     import stripe
 
-    stripe.api_key = stripe_key
     with transaction.atomic():
         current = WebsiteServiceProject.objects.select_for_update().select_related("owner").get(pk=project.pk)
+        if not website_checkout_available(current):
+            raise ValueError("Website checkout is unavailable. Contact MyHomeBro about your proposal.")
         if current.payment_status == "paid":
             raise ValueError("This website project is already paid.")
         fingerprint = proposal_fingerprint(current)
         if not current.has_complete_proposal or not current.proposal_sent_at or accepted_fingerprint != fingerprint:
             raise ProposalChanged()
         checkout_price_cents = current.quoted_price_cents
+        checkout_pricing = current.proposal_pricing
         checkout_business_name = current.business_name
         checkout_customer_email = str(getattr(current.owner, "email", "") or "") or None
         reusable_session_id = ""
@@ -221,7 +238,7 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
             current.save(update_fields=["stripe_checkout_session_id", "checkout_proposal_fingerprint", "checkout_attempt_token", "checkout_attempt_started_at", "updated_at"])
 
     if reusable_session_id:
-        session = stripe.checkout.Session.retrieve(reusable_session_id)
+        session = stripe.checkout.Session.retrieve(reusable_session_id, api_key=stripe_key)
         session_status = str(_session_value(session, "status", "") or "").lower()
         session_payment_status = str(_session_value(session, "payment_status", "") or "").lower()
         with transaction.atomic():
@@ -244,7 +261,19 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
             current.save(update_fields=["stripe_checkout_session_id", "checkout_proposal_fingerprint", "checkout_attempt_token", "checkout_attempt_started_at", "updated_at"])
 
     base = str(getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
+    if checkout_pricing:
+        lines = [
+            (item["name"], item["amount_cents"])
+            for item in checkout_pricing["items"] if item["amount_cents"]
+        ]
+        if checkout_pricing["tax_cents"]:
+            lines.append((sales_tax_label(checkout_pricing), checkout_pricing["tax_cents"]))
+        if sum(amount for _, amount in lines) != checkout_price_cents:
+            raise ProposalChanged()
+    else:
+        lines = [(f"Website design — {checkout_business_name}", checkout_price_cents)]
     session = stripe.checkout.Session.create(
+        api_key=stripe_key,
         mode="payment",
         payment_method_types=["card"],
         customer_email=checkout_customer_email,
@@ -252,10 +281,10 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
             "quantity": 1,
             "price_data": {
                 "currency": WEBSITE_SERVICE_CURRENCY,
-                "unit_amount": checkout_price_cents,
-                "product_data": {"name": f"Website design — {checkout_business_name}"},
+                "unit_amount": amount,
+                "product_data": {"name": name},
             },
-        }],
+        } for name, amount in lines],
         metadata={"kind": "website_service", "website_service_project_id": str(project.pk), "proposal_fingerprint": fingerprint, "checkout_attempt_token": attempt_token},
         payment_intent_data={"metadata": {"kind": "website_service", "website_service_project_id": str(project.pk), "proposal_fingerprint": fingerprint, "checkout_attempt_token": attempt_token}},
         success_url=f"{base}/webdesign/dashboard?checkout=success&project={project.pk}",
@@ -276,10 +305,11 @@ def create_checkout_session(project, *, terms_accepted, accepted_fingerprint):
             current.checkout_attempt_token = ""
             current.checkout_attempt_started_at = None
             current.terms_accepted_at = timezone.now()
+            current.accepted_pricing = checkout_pricing
             current.payment_status = "checkout"
-            current.save(update_fields=["stripe_checkout_session_id", "checkout_proposal_fingerprint", "checkout_attempt_token", "checkout_attempt_started_at", "terms_accepted_at", "payment_status", "updated_at"])
+            current.save(update_fields=["stripe_checkout_session_id", "checkout_proposal_fingerprint", "checkout_attempt_token", "checkout_attempt_started_at", "terms_accepted_at", "accepted_pricing", "payment_status", "updated_at"])
     except Exception:
-        _expire_checkout_session(stripe, session.id)
+        _expire_checkout_session(stripe, session.id, stripe_key)
         raise
     return session
 
@@ -305,7 +335,10 @@ def sync_checkout_completed(session):
             amount_total = int(session.get("amount_total"))
         except (TypeError, ValueError):
             return False
-        if amount_total != project.quoted_price_cents:
+        if project.proposal_pricing and project.accepted_pricing != project.proposal_pricing:
+            return False
+        expected_total = project.accepted_pricing.get("total_cents", project.quoted_price_cents)
+        if amount_total != expected_total:
             return False
         if str(session.get("currency") or "").lower() != WEBSITE_SERVICE_CURRENCY:
             return False
@@ -316,8 +349,12 @@ def sync_checkout_completed(session):
         project.payment_status = "paid"
         project.stripe_payment_intent_id = session.get("payment_intent") or ""
         project.paid_at = timezone.now()
-        project.save(update_fields=["payment_status", "stripe_payment_intent_id", "paid_at", "updated_at"])
-        queue_website_notification(project, "payment_confirmed", "Your MyHomeBro website payment is confirmed", "Payment was received. Your project dashboard will show the next build step.", "customer")
+        project.paid_amount_cents = amount_total
+        project.save(update_fields=["payment_status", "stripe_payment_intent_id", "paid_at", "paid_amount_cents", "updated_at"])
+        message = "Payment was received. Your project dashboard will show the next build step."
+        if project.accepted_pricing:
+            message += "\n\n" + website_receipt(project.accepted_pricing)
+        queue_website_notification(project, "payment_confirmed", "Your MyHomeBro website payment is confirmed", message, "customer")
         queue_website_notification(project, "payment_confirmed_staff", "Website design payment received", "A website service checkout completed.", "staff")
     return True
 
